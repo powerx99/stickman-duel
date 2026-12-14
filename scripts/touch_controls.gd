@@ -13,9 +13,10 @@ extends Control
 ##   bottom-right: LOMPAT (big), JONGKOK (smaller, lower-left of it);
 ##                 space above JONGKOK is left free for future attack
 ##                 buttons (none invented yet)
-##   top-right   : small VFX demo buttons (temporary, until combat)
-##   top-left    : MUSIK toggle (phones have no M key), MENU below the
-##                 CEK UPDATE button (back to the main menu)
+##   top-right   : small VFX demo buttons under the COM HUD plate
+##                 (temporary, until combat)
+##   top-left    : MENU below CEK UPDATE, MUSIK toggle below MENU
+##                 (phones have no M key; HUD plates own the top row)
 ## Sizes/positions/labels are Muse's choices for kanzo to judge.
 
 signal vfx_requested(which: StringName)
@@ -48,17 +49,17 @@ func _ready() -> void:
 		{"id": "jump", "kind": "hold", "shape": "circle",
 			"center": Vector2(1735, 845), "radius": 128.0, "label": "LOMPAT"},
 		{"id": "music", "kind": "action", "shape": "rect",
-			"rect": Rect2(48, 96, 170, 72), "label": "MUSIK"},
+			"rect": Rect2(48, 388, 170, 64), "label": "MUSIK"},
 		{"id": "menu", "kind": "action", "shape": "rect",
 			"rect": Rect2(48, 308, 170, 64), "label": "MENU"},
 		{"id": "vfx_flash", "kind": "action", "shape": "rect",
-			"rect": Rect2(1160, 30, 160, 76), "label": "FLASH"},
+			"rect": Rect2(1160, 158, 160, 76), "label": "FLASH"},
 		{"id": "vfx_impact", "kind": "action", "shape": "rect",
-			"rect": Rect2(1340, 30, 170, 76), "label": "IMPACT"},
+			"rect": Rect2(1340, 158, 170, 76), "label": "IMPACT"},
 		{"id": "vfx_shock", "kind": "action", "shape": "rect",
-			"rect": Rect2(1530, 30, 160, 76), "label": "SHOCK"},
+			"rect": Rect2(1530, 158, 160, 76), "label": "SHOCK"},
 		{"id": "vfx_heavy", "kind": "action", "shape": "rect",
-			"rect": Rect2(1710, 30, 160, 76), "label": "HEAVY"},
+			"rect": Rect2(1710, 158, 160, 76), "label": "HEAVY"},
 	]
 
 

@@ -56,8 +56,25 @@ const JUMP_RECOVER_FRAME := 50.0    # standing again
 const JUMP_VY := 1180.0
 
 const MocapClip := preload("res://scripts/mocap_clip.gd")
+const Characters := preload("res://scripts/characters.gd")
 
 var player: CharacterBody2D  # set by main.gd
+# Tampilan karakter (v0.5): warna + ciri khas di atas pose mocap yang
+# sama. idle_only = figur berdiri sendiri (lawan COM / pratinjau menu)
+# tanpa CharacterBody2D, hanya clip idle menghadap standalone_facing.
+var character_id := "kaji"
+var idle_only := false
+var standalone_facing := 1
+var _time := 0.0
+
+
+func set_character(id: String) -> void:
+	character_id = id if Characters.is_valid(id) else "kaji"
+	queue_redraw()
+
+
+func _facing() -> int:
+	return player.facing if player != null else standalone_facing
 
 # Animation state, exposed for tests.
 var walk_weight := 0.0        # 0 = not walking, 1 = full mocap walk
@@ -103,8 +120,12 @@ func joint_world(name: String) -> Vector2:
 func _physics_process(delta: float) -> void:
 	if _flash_left > 0.0:
 		_flash_left -= delta
+	_time += delta
 	if player != null:
 		_update_anim(delta)
+		_joints = _compute_pose()
+	elif idle_only:
+		idle_phase += delta * _idle.fps
 		_joints = _compute_pose()
 	queue_redraw()
 
@@ -222,7 +243,7 @@ func _lerp_near(a: Dictionary, b: Dictionary, w: float) -> Dictionary:
 ## Mocap clip pose as local px joints (y down, facing applied).
 ## Near/far mapping by clip depth: armR and legL face the viewer.
 func _mocap_joints(clip, phase: float) -> Dictionary:
-	var f := float(player.facing)
+	var f := float(_facing())
 	var p: Dictionary = clip.sample(phase)
 	var j := {}
 	var map := {
@@ -250,32 +271,193 @@ func _mocap_joints(clip, phase: float) -> Dictionary:
 
 
 func _draw() -> void:
-	if player == null or _joints.is_empty():
+	if _joints.is_empty():
 		return
 	var j := _joints
+	var d: Dictionary = Characters.data(character_id)
+	var near_col: Color = d["near"]
+	var far_col: Color = d["far"]
 	var col := func(limb: String) -> Color:
-		return _tint(COL_FAR.lerp(COL_NEAR, _near_t[limb]))
+		return _tint(far_col.lerp(near_col, _near_t[limb]))
+	var arm_w := 30.0 if character_id == "zeton" else LINE_W
+	var leg_w := LINE_W
+	var torso_col := _tint(near_col)
+	var leg_near_col: Color = col.call("leg_near")
+	var leg_far_col: Color = col.call("leg_far")
+	var arm_near_col: Color = col.call("arm_near")
+	var arm_far_col: Color = col.call("arm_far")
+	if character_id == "yui":
+		# Kimono teal (badan + lengan lebar), hakama indigo (kaki).
+		torso_col = _tint(Color("#17635f"))
+		arm_near_col = _tint(Color("#17635f"))
+		arm_far_col = _tint(Color("#0f4a47"))
+		leg_near_col = _tint(Color("#2c3a63"))
+		leg_far_col = _tint(Color("#1e2947"))
+		arm_w = 24.0
+		leg_w = 24.0
+	if character_id == "zeno":
+		_draw_zeno_aura(j)
+		# Rim crimson: siluet sedikit lebih lebar di bawah badan hitam.
+		var rim := _tint(Color("#7a2436"))
+		_draw_chain([j["hip"], j["knee_far"], j["ankle_far"], j["toe_far"]], rim, LINE_W + 7)
+		_draw_chain([j["shoulder"], j["elbow_far"], j["hand_far"]], rim, LINE_W + 7)
+		_draw_segment(j["hip"], j["neck"], rim, LINE_W + 7)
+		_draw_chain([j["hip"], j["knee_near"], j["ankle_near"], j["toe_near"]], rim, LINE_W + 7)
+		_draw_chain([j["shoulder"], j["elbow_near"], j["hand_near"]], rim, LINE_W + 7)
+	if character_id == "yui":
+		_draw_yui_hair(j, true)  # kuncir panjang di belakang badan
 	# Far limbs, torso, head, near limbs.
-	_draw_chain([j["hip"], j["knee_far"], j["ankle_far"], j["toe_far"]], col.call("leg_far"))
-	_draw_chain([j["shoulder"], j["elbow_far"], j["hand_far"]], col.call("arm_far"))
-	_draw_segment(j["hip"], j["neck"], _tint(COL_NEAR))
-	draw_circle(j["head"], HEAD_R, _tint(COL_HEAD_FILL))
-	draw_arc(j["head"], HEAD_R, 0.0, TAU, 48, _tint(COL_NEAR), LINE_W, true)
-	_draw_chain([j["hip"], j["knee_near"], j["ankle_near"], j["toe_near"]], col.call("leg_near"))
-	_draw_chain([j["shoulder"], j["elbow_near"], j["hand_near"]], col.call("arm_near"))
-	# Fists: filled circles clearly wider than the arm line.
-	draw_circle(j["hand_far"], 12.5, col.call("arm_far"))
-	draw_circle(j["hand_near"], 14.0, col.call("arm_near"))
+	_draw_chain([j["hip"], j["knee_far"], j["ankle_far"], j["toe_far"]], leg_far_col, leg_w)
+	_draw_chain([j["shoulder"], j["elbow_far"], j["hand_far"]], arm_far_col, arm_w)
+	_draw_segment(j["hip"], j["neck"], torso_col,
+		34.0 if character_id == "yui" else LINE_W)
+	if character_id == "yui":
+		# Obi plum di pinggang + kerah krem.
+		var obi_a: Vector2 = (j["hip"] as Vector2).lerp(j["neck"], 0.16)
+		var obi_b: Vector2 = (j["hip"] as Vector2).lerp(j["neck"], 0.34)
+		_draw_segment(obi_a, obi_b, _tint(Color("#7a3b5e")), 38.0)
+		var col_a: Vector2 = (j["neck"] as Vector2).lerp(j["hip"], 0.05)
+		var col_b: Vector2 = (j["neck"] as Vector2).lerp(j["hip"], 0.22)
+		_draw_segment(col_a, col_b, _tint(Color("#f3e5cf")), 20.0)
+	draw_circle(j["head"], HEAD_R, _tint(d["head_fill"]))
+	draw_arc(j["head"], HEAD_R, 0.0, TAU, 48, _tint(near_col), LINE_W, true)
+	_draw_head_features(j, d)
+	_draw_chain([j["hip"], j["knee_near"], j["ankle_near"], j["toe_near"]], leg_near_col, leg_w)
+	_draw_chain([j["shoulder"], j["elbow_near"], j["hand_near"]], arm_near_col, arm_w)
+	# Fists: filled circles clearly wider than the arm line
+	# (Zeton jauh lebih besar, sesuai lengan ototnya).
+	var fist := 26.0 if character_id == "zeton" else 14.0
+	draw_circle(j["hand_far"], fist * 0.9,
+		_tint(near_col) if character_id == "yui" else arm_far_col)
+	draw_circle(j["hand_near"], fist,
+		_tint(near_col) if character_id == "yui" else arm_near_col)
+	if character_id == "yui":
+		_draw_yui_katana(j)
 
 
-func _draw_chain(pts: Array, col: Color) -> void:
+func _draw_head_features(j: Dictionary, d: Dictionary) -> void:
+	var head: Vector2 = j["head"]
+	var f := float(_facing())
+	match character_id:
+		"zeton":
+			# Poni hitam kecil di atas dahi (arah hadap).
+			var fringe := PackedVector2Array()
+			for i in range(9):
+				var a := lerpf(-2.55, -0.35, float(i) / 8.0)
+				if f < 0.0:
+					a = PI - a
+				fringe.append(head + Vector2(cos(a), sin(a)) * (HEAD_R + 3.0))
+			fringe.append(head + Vector2(f * HEAD_R * 0.92, -HEAD_R * 0.18))
+			fringe.append(head + Vector2(f * HEAD_R * 0.30, -HEAD_R * 0.52))
+			fringe.append(head + Vector2(-f * HEAD_R * 0.55, -HEAD_R * 0.42))
+			draw_colored_polygon(fringe, _tint(Color("#17120f")))
+		"zeno":
+			# Dua mata pixel merah miring + inti pucat.
+			for k in range(2):
+				var eye := head + Vector2(f * (6.0 + k * 17.0),
+					-4.0 + k * 3.0)
+				draw_line(eye + Vector2(-f * 8.0, -6.0),
+					eye + Vector2(f * 8.0, 5.0),
+					_tint(Color("#ff3b30")), 8.0, true)
+				draw_circle(eye, 3.2, _tint(Color("#ffd0c0")))
+		"yui":
+			_draw_yui_hair(j, false)
+			# Satu mata + alis, mulut kecil, blush (wajah Yui).
+			var eye := head + Vector2(f * 15.0, -3.0)
+			draw_circle(eye, 4.6, _tint(Color("#2a1d24")))
+			draw_line(eye + Vector2(-f * 9.0, -13.0),
+				eye + Vector2(f * 9.0, -11.0),
+				_tint(Color("#2a1d24")), 4.0, true)
+			draw_arc(head + Vector2(f * 13.0, 13.0), 7.0,
+				0.15 * PI, 0.75 * PI, 12, _tint(Color("#a85a4a")), 3.5, true)
+			draw_circle(head + Vector2(f * 24.0, 9.0), 7.0,
+				Color(0.95, 0.55, 0.55, 0.45))
+
+
+func _draw_yui_hair(j: Dictionary, back: bool) -> void:
+	var head: Vector2 = j["head"]
+	var f := float(_facing())
+	var hair := _tint(Color("#2a1d24"))
+	if back:
+		# Kuncir panjang dari belakang kepala turun melewati obi,
+		# mengikuti arah hadap (selalu di sisi belakang).
+		var tie := head + Vector2(-f * HEAD_R * 0.82, -HEAD_R * 0.55)
+		var mid := head + Vector2(-f * (HEAD_R + 34.0), 66.0)
+		var end := (j["hip"] as Vector2) + Vector2(-f * 58.0, 26.0)
+		_draw_chain([tie, mid, end], hair, 22.0)
+		draw_circle(tie, 11.0, _tint(Color("#e56b8c")))  # ikat pink
+	else:
+		# Rambut menutupi atas kepala + highlight + pin emas.
+		var cap := PackedVector2Array()
+		for i in range(13):
+			var a := lerpf(PI * 0.98, PI * 2.02, float(i) / 12.0)
+			cap.append(head + Vector2(cos(a), sin(a)) * (HEAD_R + 4.0))
+		cap.append(head + Vector2(HEAD_R * 0.86, -HEAD_R * 0.30))
+		cap.append(head + Vector2(0, -HEAD_R * 0.58))
+		cap.append(head + Vector2(-HEAD_R * 0.86, -HEAD_R * 0.30))
+		draw_colored_polygon(cap, hair)
+		draw_arc(head, HEAD_R - 6.0, PI * 1.12, PI * 1.72, 20,
+			_tint(Color("#54384a")), 7.0, true)
+		draw_circle(head + Vector2(-f * HEAD_R * 0.72, -HEAD_R * 0.78),
+			6.0, _tint(Color("#c9973f")))
+
+
+func _draw_yui_katana(j: Dictionary) -> void:
+	# Katana di tangan dekat, bilah miring ke depan-atas dengan aura
+	# oranye pixel; gagang navy + tsuba emas. Mengikuti tangan mocap.
+	var hand: Vector2 = j["hand_near"]
+	var f := float(_facing())
+	var dir := Vector2(f * 0.82, -0.57).normalized()
+	var tip := hand + dir * 235.0
+	for i in range(9):
+		var p := hand + dir * (34.0 + i * 24.0)
+		var flick := 7.0 + 5.0 * sin(_time * 11.0 + float(i) * 1.7)
+		draw_rect(Rect2(p - Vector2(flick, flick),
+			Vector2(flick * 2, flick * 2)),
+			Color(1.0, 0.48, 0.10, 0.55))
+	draw_line(hand - dir * 34.0, hand + dir * 16.0,
+		_tint(Color("#232946")), 13.0, true)
+	draw_circle(hand + dir * 18.0, 13.0, _tint(Color("#c9973f")))
+	draw_line(hand + dir * 24.0, tip, _tint(Color("#dfe8f2")), 9.0, true)
+	draw_line(hand + dir * 24.0, tip, Color(1.0, 0.72, 0.20, 0.8), 3.5, true)
+
+
+func _draw_zeno_aura(j: Dictionary) -> void:
+	# Api hitam pixel: kotak-kotak naik di sekitar badan/kepala/kaki,
+	# inti hitam, tepi ungu gelap, ujung bara merah (sheet Zeno).
+	var anchors := [j["head"], j["neck"], j["hip"], j["hand_near"],
+		j["hand_far"], j["ankle_near"], j["ankle_far"]]
+	for a in range(anchors.size()):
+		var base: Vector2 = anchors[a]
+		for i in range(7):
+			var seed := float(a * 31 + i * 17)
+			var rise := fmod(seed * 13.0 + _time * (46.0 + fmod(seed, 30.0)),
+				150.0)
+			var sway := sin(_time * 3.1 + seed) * 16.0
+			var size := lerpf(30.0, 11.0, rise / 150.0)
+			var pos := base + Vector2(sway + (fmod(seed, 61.0) - 30.0),
+				-rise - 8.0)
+			var col := Color("#050507") if rise < 70.0 else \
+				(Color("#4a1830") if rise < 118.0 else Color("#b02a33"))
+			draw_rect(Rect2(pos - Vector2(size, size) * 0.5,
+				Vector2(size, size)), col)
+	# Kolam api rendah di kaki.
+	for i in range(9):
+		var x := -120.0 + i * 30.0 + sin(_time * 4.0 + float(i)) * 6.0
+		var h := 20.0 + 13.0 * (0.5 + 0.5 * sin(_time * 5.2 + float(i) * 1.9))
+		draw_rect(Rect2(Vector2(x - 13, -h), Vector2(26, h)),
+			Color("#15101c") if i % 2 == 0 else Color("#4a1830"))
+
+
+func _draw_chain(pts: Array, col: Color, width: float = LINE_W) -> void:
 	for i in pts.size() - 1:
-		_draw_segment(pts[i], pts[i + 1], col)
+		_draw_segment(pts[i], pts[i + 1], col, width)
 
 
-func _draw_segment(a: Vector2, b: Vector2, col: Color) -> void:
-	draw_line(a, b, col, LINE_W, true)
-	draw_circle(a, LINE_W * 0.5, col)
-	draw_circle(b, LINE_W * 0.5, col)
+func _draw_segment(a: Vector2, b: Vector2, col: Color,
+		width: float = LINE_W) -> void:
+	draw_line(a, b, col, width, true)
+	draw_circle(a, width * 0.5, col)
+	draw_circle(b, width * 0.5, col)
 
 

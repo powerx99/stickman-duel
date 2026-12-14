@@ -81,16 +81,28 @@ Tes otomatis (tanpa layar):
   --path ~/workspace/godot/stickman-duel res://tests/test_update.tscn
 ~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --headless \
   --path ~/workspace/godot/stickman-duel res://tests/test_menu.tscn
+~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --headless \
+  --path ~/workspace/godot/stickman-duel res://tests/test_match_setup.tscn
 ```
 
 ## Kontrol
 
 Game membuka di **menu utama** (START, VS ONLINE, SETTING, ABOUT).
-Sentuh/klik tombolnya, atau panah atas/bawah (W/S) + Enter/Spasi.
-START masuk arena; tombol sentuh **MENU** (kiri, di bawah CEK UPDATE)
-atau **Esc** kembali ke menu. VS ONLINE belum bisa dimainkan (panel
-"SEGERA HADIR" + alamat website turnamen). SETTING mengatur musik
-nyala/mati dan volume musik, tersimpan otomatis di HP.
+Sentuh/klik tombolnya, atau panah/WASD + Enter/Spasi; Esc/KEMBALI
+mundur selangkah di semua layar. START masuk alur pertandingan:
+**PILIH PETARUNG** (P1 lalu COM; Kaji, Udin, Zeton, Acak, Zeno,
+Yui) -> **PILIH LATAR** (Arena Gelap, Desa Jepang, Kota China, Kota
+Senja; musik pratinjau berganti mengikuti latar) -> **ATUR
+PERTANDINGAN** (waktu ronde 30/60/90 detik, jumlah ronde 1/3/5;
+bawaan 60 detik/3 ronde) -> arena dengan HUD nama/HP/timer/ronde.
+Timer habis lanjut ronde berikutnya; setelah ronde terakhir muncul
+PERTANDINGAN SELESAI (MAIN LAGI / KEMBALI KE MENU). Lawan COM masih
+berdiri idle (combat belum masuk) dan menu gear belum dipilih di
+versi ini. Pilihan petarung/latar/aturan terakhir diingat game.
+Tombol sentuh **MENU** atau **Esc** kembali ke menu utama. VS ONLINE
+belum bisa dimainkan (panel "SEGERA HADIR" + alamat website
+turnamen). SETTING mengatur musik nyala/mati, volume musik, waktu
+ronde, dan jumlah ronde, tersimpan otomatis di HP.
 
 Di arena:
 
@@ -108,13 +120,25 @@ Di arena:
 ## Isi proyek
 
 - `scenes/main.tscn` — scene utama (pohon node dibangun dari kode)
-- `scripts/main.gd` — keadaan menu/arena, pengaturan musik tersimpan,
-  input, arena, lantai/dinding, tombol sentuh, bayangan
-- `scripts/main_menu.gd` — menu utama gaya layar awal v2 (START,
-  VS ONLINE, SETTING, ABOUT) digambar dari kode; panel VS ONLINE,
-  SETTING (musik + volume), ABOUT
-- `scripts/player.gd` — kontroler Kaji (CharacterBody2D)
-- `scripts/figure.gd` — gambar Kaji + pose: berdiri/jalan/lompat/jongkok
+- `scripts/main.gd` — keadaan menu/arena, pertandingan (ronde +
+  timer), musik per latar, pengaturan/pilihan tersimpan, input,
+  arena, lantai/dinding, tombol sentuh, bayangan
+- `scripts/main_menu.gd` — menu gaya layar awal v2 digambar dari
+  kode: menu utama (START, VS ONLINE, SETTING, ABOUT), PILIH
+  PETARUNG P1/COM dengan pratinjau figur mocap, PILIH LATAR dengan
+  pratinjau besar, ATUR PERTANDINGAN, panel VS ONLINE/SETTING/ABOUT
+- `scripts/characters.gd` — data petarung (urutan roster v6, HP
+  combat sheet, warna/ciri khas, undi ACAK)
+- `scripts/stage_art.gd` — gambar empat latar mode normal (arena
+  gelap, desa Jepang, kota China, kota senja) untuk arena +
+  pratinjau menu; `scripts/stage.gd` menggambarnya layar penuh
+- `scripts/match_hud.gd` — HUD pertandingan: nama P1/COM, bar HP
+  (angka di dalam bar), timer, pip ronde, banner WAKTU HABIS,
+  panel PERTANDINGAN SELESAI
+- `scripts/player.gd` — kontroler petarung P1 (CharacterBody2D)
+- `scripts/figure.gd` — gambar petarung terpilih (warna/ciri khas
+  tiap karakter: lengan besar Zeton, aura+mata merah Zeno, rambut/
+  kimono/katana Yui) + pose: berdiri/jalan/lompat/jongkok
   dari clip mocap (fase jalan mengikuti jarak tanah supaya kaki tertanam
   tidak meluncur, fase lompat mengikuti kecepatan vertikal)
 - `scripts/mocap_clip.gd` — pemutar clip mocap (interpolasi + renorm tulang,
@@ -137,15 +161,19 @@ Di arena:
 - `tests/test_idle_jump.gd` — tes idle mocap real time + sinkron lompat + jongkok mocap
 - `tools/capture_idle_jump.gd` — demo v4 (berdiri mocap, lompat mocap)
 - `tools/capture_crouch.gd` — demo v5 (jongkok mocap, screenshot jongkok)
-- `audio/musik-latar-phonk.mp3` — musik latar (phonk dari chat Music,
-  loop lewat pengaturan impor); pemutarnya di `scripts/main.gd`
-  (`_build_music`, `toggle_music`)
+- `audio/musik-latar-phonk.mp3` — musik menu/arena gelap/kota senja
+  (phonk bass boosted), `audio/musik-desa-jepang.mp3` — phonk melodi
+  Jepang, `audio/musik-kota-china.mp3` — hip hop melodi China
+  (pemetaan musik kanzo 2026-12-13; semua loop lewat pengaturan
+  impor); pemutarnya di `scripts/main.gd` (`set_music_track`)
+- `audio/ui/ui-gerak.wav`, `audio/ui/ui-pilih.wav` — suara chip menu
+  dari proyek UI stickman, volume mengikuti SETTING
 - `tests/test_music.gd` — tes musik termuat, loop, main dari awal, toggle M
 - `tools/capture.gd` — demo terjadwal untuk screenshot/video
 - `tools/capture_walk.gd` — demo jalan mocap (screenshot per fase langkah)
 
-Belum ada: combat, HUD, karakter kedua, VFX damage/teleport/power-up,
-VS ONLINE yang bisa dimainkan.
+Belum ada: combat/AI lawan (COM masih idle), menu gear, VFX
+damage/teleport/power-up, VS ONLINE yang bisa dimainkan.
 
 ## Kontroler Android + APK (2026-12-14)
 
@@ -188,7 +216,8 @@ VS ONLINE yang bisa dimainkan.
   Manifest di akar proyek: `{"version", "version_code", "apk_url",
   "notes"}` — URL manifest dan `apk_url` menunjuk langsung ke file
   mentah (JSON/APK), bukan halaman web.
-- Versi sekarang **0.4 / versionCode 4** (v0.3/code 3 update lewat
+- Versi sekarang **0.5 / versionCode 5** (v0.4/code 4 menu utama;
+  v0.3/code 3 update lewat
   GitHub; v0.2/code 2 cek update tapi
   URL placeholder; APK pertama 1.0/code 1;
   konstanta `VERSION`/`VERSION_CODE` di `update_checker.gd` harus selalu
@@ -245,3 +274,22 @@ hanya build + tes, rilis lama tidak ditimpa.
 Gerakan berdiri, berjalan, dan melompat memakai data CMU Graphics Lab Motion Capture Database.
 The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
 Baris kredit ini wajib ikut saat game/video dipublikasikan.
+
+## Menu pertandingan dioptimalkan (2026-12-14, v0.5)
+
+kanzo: "kita optimalkan menu dulu, menu awal, menu pemilihan
+karakter, kemudian latar tempat bisa milih, setting waktu dan
+jumlah ronde." Alur START sekarang: PILIH PETARUNG (P1 lalu COM,
+roster v6 Kaji/Udin/Zeton/Acak/Zeno/Yui, panel biru/merah, HP dari
+combat sheet, pratinjau figur mocap dengan ciri khas tiap
+karakter) -> PILIH LATAR (Arena Gelap, Desa Jepang, Kota China,
+Kota Senja; arena turnamen tetap khusus VS ONLINE; musik berganti
+mengikuti pemetaan kanzo) -> ATUR PERTANDINGAN (30/60/90 detik,
+1/3/5 ronde, bawaan 60/3 pilihan Muse; nilai sama di SETTING) ->
+arena berlatar terpilih, lawan COM idle berlabel COM, HUD
+nama/HP/timer/pip ronde, WAKTU HABIS lanjut ronde, PERTANDINGAN
+SELESAI dengan MAIN LAGI/KEMBALI KE MENU. Pilihan terakhir
+tersimpan. Belum di versi ini: combat/AI, menu gear. Tes baru
+`tests/test_match_setup.gd`; screenshot di
+`~/workspace/your_files/image/godot/` (pilih-petarung, pilih-latar,
+atur-pertandingan, arena-desa-jepang-yui-zeno, dst.).

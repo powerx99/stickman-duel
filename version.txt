@@ -3,6 +3,6 @@
 # lalu commit + push ke main. GitHub Actions build, tes, ekspor APK, dan
 # menerbitkan rilis v<version> + memperbarui update.json terakhir.
 # version_code harus selalu naik. Rilis hanya terbit kalau tag-nya belum ada.
-version=0.4
-version_code=4
-notes=Menu utama baru: START, VS ONLINE, SETTING, ABOUT.
+version=0.5
+version_code=5
+notes=Menu dioptimalkan: pilih petarung, pilih latar, atur waktu dan jumlah ronde.
