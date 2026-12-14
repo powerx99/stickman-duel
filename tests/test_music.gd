@@ -9,6 +9,9 @@ var failures := 0
 
 func _ready() -> void:
 	var main: Node2D = preload("res://scenes/main.tscn").instantiate()
+	main.settings_path = "user://test_music_settings.cfg"
+	DirAccess.remove_absolute(
+		ProjectSettings.globalize_path(main.settings_path))
 	add_child(main)
 	await _frames(5)
 	var music: AudioStreamPlayer = main.music
@@ -20,7 +23,10 @@ func _ready() -> void:
 	_check("track length about 59 s", absf(music.stream.get_length() - 59.36) < 1.0,
 		"length=%.2f" % music.stream.get_length())
 	_check("loop enabled", music.stream.loop, "loop=%s" % music.stream.loop)
-	_check("playing from start", music.playing, "playing=%s" % music.playing)
+	_check("playing from start (menu)", music.playing,
+		"playing=%s" % music.playing)
+	_check("opens on main menu", main.screen_state == "menu"
+		and main.main_menu.visible, "state=%s" % main.screen_state)
 	_check("background volume -8 dB", music.volume_db == -8.0,
 		"volume_db=%.1f" % music.volume_db)
 

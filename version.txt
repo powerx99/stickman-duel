@@ -3,6 +3,6 @@
 # lalu commit + push ke main. GitHub Actions build, tes, ekspor APK, dan
 # menerbitkan rilis v<version> + memperbarui update.json terakhir.
 # version_code harus selalu naik. Rilis hanya terbit kalau tag-nya belum ada.
-version=0.3
-version_code=3
-notes=Update dari dalam game aktif. Kontroler Android + animasi mocap.
+version=0.4
+version_code=4
+notes=Menu utama baru: START, VS ONLINE, SETTING, ABOUT.

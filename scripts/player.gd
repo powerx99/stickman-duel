@@ -24,6 +24,9 @@ var touch_right := false
 var touch_jump := false
 var touch_crouch := false
 var _touch_jump_prev := false
+# Set by main.gd when START was chosen with Space still held, so Kaji
+# does not jump the moment the arena appears; clears on release.
+var jump_suppressed := false
 
 @onready var figure: Node2D = $Figure
 
@@ -62,6 +65,10 @@ func _physics_process(delta: float) -> void:
 	var jump_pressed := Input.is_action_just_pressed("jump") \
 		or (touch_jump and not _touch_jump_prev)
 	_touch_jump_prev = touch_jump
+	if jump_suppressed:
+		jump_pressed = false
+		if not Input.is_action_pressed("jump") and not touch_jump:
+			jump_suppressed = false
 	if grounded and not crouching and jump_pressed:
 		velocity.y = JUMP_VELOCITY
 

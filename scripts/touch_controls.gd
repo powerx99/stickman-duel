@@ -14,11 +14,13 @@ extends Control
 ##                 space above JONGKOK is left free for future attack
 ##                 buttons (none invented yet)
 ##   top-right   : small VFX demo buttons (temporary, until combat)
-##   top-left    : MUSIK toggle (phones have no M key)
+##   top-left    : MUSIK toggle (phones have no M key), MENU below the
+##                 CEK UPDATE button (back to the main menu)
 ## Sizes/positions/labels are Muse's choices for kanzo to judge.
 
 signal vfx_requested(which: StringName)
 signal music_requested
+signal menu_requested
 
 const MOUSE_INDEX := -999
 const HIT_PAD := 1.18  # forgiving hit area, slightly larger than the drawing
@@ -47,6 +49,8 @@ func _ready() -> void:
 			"center": Vector2(1735, 845), "radius": 128.0, "label": "LOMPAT"},
 		{"id": "music", "kind": "action", "shape": "rect",
 			"rect": Rect2(48, 96, 170, 72), "label": "MUSIK"},
+		{"id": "menu", "kind": "action", "shape": "rect",
+			"rect": Rect2(48, 308, 170, 64), "label": "MENU"},
 		{"id": "vfx_flash", "kind": "action", "shape": "rect",
 			"rect": Rect2(1160, 30, 160, 76), "label": "FLASH"},
 		{"id": "vfx_impact", "kind": "action", "shape": "rect",
@@ -95,6 +99,8 @@ func _assign(index: int, pos: Vector2) -> void:
 		if b.kind == "action":
 			if id == "music":
 				music_requested.emit()
+			elif id == "menu":
+				menu_requested.emit()
 			else:
 				vfx_requested.emit(StringName(id))
 	_sync_player()

@@ -1,7 +1,9 @@
 extends Node2D
-## Builds the controller test scene in code: input actions, stage, floor and
-## walls, Kaji (CharacterBody2D + procedural figure), ground shadow, and
-## on-screen touch buttons (also clickable with the mouse).
+## Builds the game in code: main menu first (scripts/main_menu.gd, layar
+## awal v2: START, VS ONLINE, SETTING, ABOUT), then the arena with Kaji
+## (CharacterBody2D + mocap figure), stage, floor and walls, ground
+## shadow, and on-screen touch buttons (also clickable with the mouse).
+## Music and the update checker live across both screens.
 
 const FLOOR_Y := 920.0
 const WALL_L := 110.0
@@ -14,13 +16,27 @@ var camera: Camera2D
 var music: AudioStreamPlayer
 var touch_controls  # scripts/touch_controls.gd
 var update_checker  # scripts/update_checker.gd
+var main_menu  # scripts/main_menu.gd
+var screen_state := "menu"  # "menu" or "arena"
+var _stage: Node2D
+var _bounds: StaticBody2D
+var _hint_layer: CanvasLayer
 var _shake := 0.0  # current camera-shake amplitude in px, decays fast
+
+# Pengaturan musik (menu SETTING): tersimpan di user://, diterapkan
+# langsung, dan tombol M / tombol sentuh MUSIK mengubah keadaan yang
+# sama. Level 6 = -8 dB, volume latar sejak awal (pilihan Muse).
+var settings_path := "user://settings.cfg"
+var music_enabled := true
+var music_volume_level := 6  # 0..10
 
 
 func _ready() -> void:
 	_setup_input()
+	_load_settings()
 	_build_camera()
-	add_child(preload("res://scripts/stage.gd").new())
+	_stage = preload("res://scripts/stage.gd").new()
+	add_child(_stage)
 	_build_bounds()
 	_build_player()
 	_build_shadow()
@@ -28,9 +44,14 @@ func _ready() -> void:
 	_build_update_checker()
 	_build_hint()
 	_build_music()
+	_build_main_menu()
+	show_menu()
 
 
 func _process(delta: float) -> void:
+	if screen_state != "arena":
+		camera.offset = Vector2.ZERO
+		return
 	# Camera shake (VFX demo heavy hits): random offset, quick decay.
 	if _shake > 0.05:
 		camera.offset = Vector2(randf_range(-_shake, _shake),
@@ -77,7 +98,15 @@ func add_shake(amount: float) -> void:
 # Real combat will call VFX.* from hit resolution instead of from here. ---
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("vfx_flash"):
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.physical_keycode == KEY_ESCAPE \
+			and screen_state == "arena":
+		show_menu()
+	elif event.is_action_pressed("music_toggle"):
+		toggle_music()
+	elif screen_state != "arena":
+		pass  # demo VFX hanya di arena; menu menangani tombolnya sendiri
+	elif event.is_action_pressed("vfx_flash"):
 		demo_hit_flash()
 	elif event.is_action_pressed("vfx_impact"):
 		demo_impact()
@@ -85,8 +114,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		demo_shockwave()
 	elif event.is_action_pressed("vfx_heavy"):
 		demo_heavy()
-	elif event.is_action_pressed("music_toggle"):
-		toggle_music()
 
 
 ## Point just in front of Kaji's guard fist, where a blow would land.
@@ -131,6 +158,7 @@ func _add_action(action: StringName, keys: Array) -> void:
 
 func _build_bounds() -> void:
 	var body := StaticBody2D.new()
+	_bounds = body
 	add_child(body)
 	_add_box(body, Vector2(960, FLOOR_Y + 80), Vector2(2400, 160))       # floor
 	_add_box(body, Vector2(WALL_L - 40, 540), Vector2(80, 1400))        # left wall
@@ -185,6 +213,7 @@ func _build_touch_controls() -> void:
 	layer.add_child(touch_controls)
 	touch_controls.vfx_requested.connect(_on_vfx_requested)
 	touch_controls.music_requested.connect(toggle_music)
+	touch_controls.menu_requested.connect(show_menu)
 
 
 func _build_update_checker() -> void:
@@ -209,6 +238,7 @@ func _on_vfx_requested(which: StringName) -> void:
 
 func _build_hint() -> void:
 	var layer := CanvasLayer.new()
+	_hint_layer = layer
 	add_child(layer)
 	var label := Label.new()
 	label.text = "Sentuh tombolnya, atau keyboard: A/D jalan, W lompat, S jongkok"
@@ -226,13 +256,123 @@ func _build_music() -> void:
 	music = AudioStreamPlayer.new()
 	music.name = "MusikLatar"
 	music.stream = preload("res://audio/musik-latar-phonk.mp3")
-	music.volume_db = -8.0
 	add_child(music)
-	music.play()
+	_apply_music_settings()
 
 
 func toggle_music() -> void:
-	if music.playing:
-		music.stop()
-	else:
+	set_music_enabled(not music_enabled)
+
+
+# --- Menu utama + pengaturan -------------------------------------------
+
+func _build_main_menu() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 1  # di atas arena/kontrol sentuh, di bawah cek update
+	add_child(layer)
+	main_menu = Control.new()
+	main_menu.set_script(preload("res://scripts/main_menu.gd"))
+	main_menu.update_checker = update_checker
+	layer.add_child(main_menu)
+	main_menu.start_requested.connect(show_arena)
+	main_menu.settings_changed.connect(_on_settings_changed)
+	_sync_menu_settings()
+
+
+func show_menu() -> void:
+	screen_state = "menu"
+	_stage.visible = false
+	player.visible = false
+	player.velocity = Vector2.ZERO
+	player.set_physics_process(false)
+	player.touch_left = false
+	player.touch_right = false
+	player.touch_jump = false
+	player.touch_crouch = false
+	shadow.visible = false
+	touch_controls.visible = false
+	touch_controls.set_process_input(false)
+	_hint_layer.visible = false
+	_sync_menu_settings()
+	main_menu.visible = true
+	main_menu.set_process_input(true)
+	main_menu.show_title()
+
+
+func show_arena() -> void:
+	screen_state = "arena"
+	main_menu.visible = false
+	main_menu.set_process_input(false)
+	_stage.visible = true
+	player.visible = true
+	# Spasi/Enter memilih START; jangan sampai Spasi yang masih ditekan
+	# langsung membuat Kaji melompat begitu arena muncul.
+	player.jump_suppressed = Input.is_action_pressed("jump")
+	player.set_physics_process(true)
+	shadow.visible = true
+	touch_controls.visible = true
+	touch_controls.set_process_input(true)
+	_hint_layer.visible = true
+
+
+## Alias untuk tes/alat capture: masuk arena seperti menekan START.
+func start_game() -> void:
+	show_arena()
+
+
+func _sync_menu_settings() -> void:
+	if main_menu == null:
+		return
+	main_menu.music_enabled = music_enabled
+	main_menu.music_volume_level = music_volume_level
+	main_menu.queue_redraw()
+
+
+func _on_settings_changed(enabled: bool, level: int) -> void:
+	music_enabled = enabled
+	music_volume_level = clampi(level, 0, 10)
+	_apply_music_settings()
+	_save_settings()
+
+
+func set_music_enabled(enabled: bool) -> void:
+	music_enabled = enabled
+	_apply_music_settings()
+	_save_settings()
+	_sync_menu_settings()
+
+
+func set_music_volume_level(level: int) -> void:
+	music_volume_level = clampi(level, 0, 10)
+	_apply_music_settings()
+	_save_settings()
+	_sync_menu_settings()
+
+
+func music_volume_db() -> float:
+	return -20.0 + 2.0 * float(music_volume_level)
+
+
+func _apply_music_settings() -> void:
+	if music == null:
+		return
+	music.volume_db = music_volume_db()
+	if music_enabled and not music.playing:
 		music.play()
+	elif not music_enabled and music.playing:
+		music.stop()
+
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(settings_path) == OK:
+		music_enabled = bool(cfg.get_value("musik", "nyala", true))
+		music_volume_level = clampi(
+			int(cfg.get_value("musik", "volume", 6)), 0, 10)
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("musik", "nyala", music_enabled)
+	cfg.set_value("musik", "volume", music_volume_level)
+	cfg.save(settings_path)

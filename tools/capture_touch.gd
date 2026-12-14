@@ -15,6 +15,7 @@ var shots_done := {}
 func _ready() -> void:
 	main = preload("res://scenes/main.tscn").instantiate()
 	add_child(main)
+	main.show_arena()  # demo arena; game opens on the menu
 	main.player.position.x = 520.0
 	tc = main.touch_controls
 	if main.music != null:

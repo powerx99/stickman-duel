@@ -75,9 +75,24 @@ Tes otomatis (tanpa layar):
   --path ~/workspace/godot/stickman-duel res://tests/test_idle_jump.tscn
 ~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --headless \
   --path ~/workspace/godot/stickman-duel res://tests/test_music.tscn
+~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --headless \
+  --path ~/workspace/godot/stickman-duel res://tests/test_touch.tscn
+~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --headless \
+  --path ~/workspace/godot/stickman-duel res://tests/test_update.tscn
+~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --headless \
+  --path ~/workspace/godot/stickman-duel res://tests/test_menu.tscn
 ```
 
 ## Kontrol
+
+Game membuka di **menu utama** (START, VS ONLINE, SETTING, ABOUT).
+Sentuh/klik tombolnya, atau panah atas/bawah (W/S) + Enter/Spasi.
+START masuk arena; tombol sentuh **MENU** (kiri, di bawah CEK UPDATE)
+atau **Esc** kembali ke menu. VS ONLINE belum bisa dimainkan (panel
+"SEGERA HADIR" + alamat website turnamen). SETTING mengatur musik
+nyala/mati dan volume musik, tersimpan otomatis di HP.
+
+Di arena:
 
 - **A/D atau panah kiri/kanan** — jalan
 - **W / panah atas / Spasi** — lompat
@@ -87,12 +102,17 @@ Tes otomatis (tanpa layar):
 - **1/2/3/4** — demo VFX sementara (belum ada combat): hit flash, impact,
   shockwave, heavy (impact besar + shockwave + guncangan kamera).
   Tombol sentuh `FLASH` `IMPACT` `SHOCK` `HEAVY` kanan atas
-- **M** — musik latar mati/nyala
+- **M** — musik latar mati/nyala (sama dengan SETTING di menu)
+- **Esc / tombol MENU** — kembali ke menu utama
 
 ## Isi proyek
 
 - `scenes/main.tscn` — scene utama (pohon node dibangun dari kode)
-- `scripts/main.gd` — input, arena, lantai/dinding, tombol sentuh, bayangan
+- `scripts/main.gd` — keadaan menu/arena, pengaturan musik tersimpan,
+  input, arena, lantai/dinding, tombol sentuh, bayangan
+- `scripts/main_menu.gd` — menu utama gaya layar awal v2 (START,
+  VS ONLINE, SETTING, ABOUT) digambar dari kode; panel VS ONLINE,
+  SETTING (musik + volume), ABOUT
 - `scripts/player.gd` — kontroler Kaji (CharacterBody2D)
 - `scripts/figure.gd` — gambar Kaji + pose: berdiri/jalan/lompat/jongkok
   dari clip mocap (fase jalan mengikuti jarak tanah supaya kaki tertanam
@@ -124,7 +144,8 @@ Tes otomatis (tanpa layar):
 - `tools/capture.gd` — demo terjadwal untuk screenshot/video
 - `tools/capture_walk.gd` — demo jalan mocap (screenshot per fase langkah)
 
-Belum ada: combat, HUD, menu, karakter kedua, VFX damage/teleport/power-up.
+Belum ada: combat, HUD, karakter kedua, VFX damage/teleport/power-up,
+VS ONLINE yang bisa dimainkan.
 
 ## Kontroler Android + APK (2026-12-14)
 
@@ -167,7 +188,8 @@ Belum ada: combat, HUD, menu, karakter kedua, VFX damage/teleport/power-up.
   Manifest di akar proyek: `{"version", "version_code", "apk_url",
   "notes"}` — URL manifest dan `apk_url` menunjuk langsung ke file
   mentah (JSON/APK), bukan halaman web.
-- Versi sekarang **0.3 / versionCode 3** (v0.2/code 2 cek update tapi
+- Versi sekarang **0.4 / versionCode 4** (v0.3/code 3 update lewat
+  GitHub; v0.2/code 2 cek update tapi
   URL placeholder; APK pertama 1.0/code 1;
   konstanta `VERSION`/`VERSION_CODE` di `update_checker.gd` harus selalu
   sama dengan `version/name`/`version/code` di `export_presets.cfg` dan
@@ -200,6 +222,23 @@ versi lama tanpa menghapus data) disimpan sebagai secret GitHub Actions
 `ANDROID_KEYSTORE_B64` + `ANDROID_KEYSTORE_PASSWORD`, tidak pernah masuk
 repo (`.gitignore` menolak `*.keystore`). Push tanpa menaikkan versi
 hanya build + tes, rilis lama tidak ditimpa.
+
+## Menu utama (2026-12-14, kanzo: "Buat menu utama dulu", v0.4)
+
+- Game sekarang membuka di menu utama mengikuti layar awal v2 UI
+  Stickman: START, VS ONLINE, SETTING, ABOUT, gaya pixel di isian
+  gelap, bingkai berkancing emas, lambang pedang bersilang, judul
+  STICKMAN/DUEL, footer POWER X99 + versi. Digambar dari kode di
+  `scripts/main_menu.gd` (font bawaan Godot).
+- START masuk arena Kaji yang sama; tombol sentuh MENU / Esc kembali.
+  Musik dan cek update jalan terus di menu dan arena.
+- VS ONLINE belum bisa dimainkan: panel "SEGERA HADIR" mengarahkan ke
+  website turnamen. SETTING: musik nyala/mati + volume 0-10 (bawaan
+  6 = -8 dB), tersimpan di `user://settings.cfg`, tombol M konsisten.
+  ABOUT: DUEL STICKMAN, POWER X99, versi, ringkasan kontrol.
+  Kata-kata panel selain "DUEL STICKMAN" pilihan Muse.
+- `tests/test_menu.gd` — tes pindah layar menu/arena, panel, dan
+  pengaturan tersimpan; `tools/capture_menu.gd` — screenshot menu.
 
 ## Kredit motion capture
 
