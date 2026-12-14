@@ -2,6 +2,9 @@
 
 Game duel stickman gaya pixel oleh **Power X99**, dibangun di Godot 4.8.
 
+Website turnamen: https://powerx99.github.io/stickman-duel/
+(sumbernya di `website/`, hasil build di `docs/`, diterbitkan GitHub Pages).
+
 ## Download (Android)
 
 Ambil APK terbaru dari halaman
