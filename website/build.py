@@ -21,6 +21,7 @@ PT_KAJI = svg_uri_file("kaji.svg")
 PT_UDIN = svg_uri_file("udin.svg")
 PT_ZENO = svg_uri_file("zeno.svg")
 PT_YUI = svg_uri_file("yui.svg")
+PT_ZETON = svg_uri_file("zeton.svg")
 
 
 # ---------------------------------------------------------------------------
@@ -65,7 +66,7 @@ GEAR_HTML = "\n".join(GEAR_HTML)
 # ---------------------------------------------------------------------------
 # KARTU KARAKTER: kartu pratinjau dengan figur beranimasi (gerakan HOVER dari menu pilih karakter).
 # GIF: karakter/kartu-<nama>.gif, dibuat oleh karakter/make_gifs.py dari komposisi Remotion
-# CharBlogKaji / CharBlogUdin / CharBlogZeno / CharBlogYui (src/charblog/ di proyek stickman-duel).
+# CharBlogKaji / CharBlogUdin / CharBlogZeno / CharBlogYui / CharBlogZeton (src/charblog/ di proyek stickman-duel).
 # Semua angka dari stickman_combat references/combat.md (HP dasar, damage dan kecepatan,
 # pasif dan jurus Zeno); aturan gear dari stickman_item references/rules.md. Jangan mengarang angka.
 # (id, nama, deskripsi, HP, [(label, isi), ...])
@@ -95,6 +96,14 @@ CHARS = [
         ("ULTIMATE: TEBASAN KILAT", "300 damage, aba-aba 3 detik lalu menebas dari belakang lawan"),
         ("GEAR", "Tidak bisa pakai gear"),
     ]),
+    ("zeton", "ZETON", "Stickman biru, lengan besar berotot", 1100, [
+        ("TINJU BERAT", "45 damage, lambat (0,8 detik per pukulan), jangkauan panjang"),
+        ("SAPUAN LENGAN", "60 damage (1,1 detik), jangkauan lebar"),
+        ("BANTINGAN DUA TANGAN", "90 damage (1,6 detik), tidak bisa ditangkis, hanya bisa dihindari"),
+        ("PASIF: OTOT BAJA", "Tangkisan terkuat: menahan 85% damage"),
+        ("JURUS: HANTAMAN TANAH", "180 damage, ancang-ancang 1 detik, jeda 10 detik, gelombang tanah mendorong lawan"),
+        ("GEAR", "Bisa pakai gear"),
+    ]),
 ]
 CHAR_CSS = []
 CHAR_HTML = []
@@ -119,11 +128,11 @@ CHAR_HTML = "\n".join(CHAR_HTML)
 
 # ---------------------------------------------------------------------------
 # PRE REGISTER (EDIT TIAP ADA ENTRI BARU): akun yang sudah komen nama karakter
-# (Kaji/Udin/Zeno/Yui) di Instagram atau YouTube sebelum pendaftaran dibuka.
+# (Kaji/Udin/Zeno/Yui/Zeton) di Instagram atau YouTube sebelum pendaftaran dibuka.
 # Aturan kanzo: satu akun satu entri; spam tidak dicatat.
 # Sumber daftar: ~/workspace/goals/vs-online-stickman-tournament/hidden_files/pre-register.md
 # Belum diputuskan apakah pre register otomatis jadi peserta: jangan tulis begitu.
-# (platform, akun, karakter) ; platform: "YouTube" atau "Instagram" ; karakter: Kaji, Udin, Zeno, Yui
+# (platform, akun, karakter) ; platform: "YouTube" atau "Instagram" ; karakter: Kaji, Udin, Zeno, Yui, Zeton
 # ---------------------------------------------------------------------------
 import html
 PRE_REGISTER = [
@@ -132,7 +141,7 @@ PRE_REGISTER = [
 _seen = set()
 for _pf, _ac, _ch in PRE_REGISTER:
     assert _pf in ("YouTube", "Instagram"), _pf
-    assert _ch in ("Kaji", "Udin", "Zeno", "Yui"), _ch
+    assert _ch in ("Kaji", "Udin", "Zeno", "Yui", "Zeton"), _ch
     assert (_pf, _ac.lower()) not in _seen, "satu akun satu entri: %s" % _ac
     _seen.add((_pf, _ac.lower()))
 if PRE_REGISTER:
@@ -145,7 +154,7 @@ else:
 PRE_HTML = """<div class='sec' id='pre-register'>
   <h2>PRE REGISTER</h2>
   <div class='panel'>
-    <p style='margin:0 0 12px'>Pre register = akun yang sudah komen nama karakter (Kaji, Udin, Zeno, atau Yui) sebelum pendaftaran dibuka.</p>
+    <p style='margin:0 0 12px'>Pre register = akun yang sudah komen nama karakter (Kaji, Udin, Zeno, Yui, atau Zeton) sebelum pendaftaran dibuka.</p>
     <ul class='rules'>
       <li>Satu akun satu entri.</li>
     </ul>
@@ -214,7 +223,7 @@ img{max-width:100%;height:auto}
 /* karakter: kartu pratinjau (figur beranimasi, potret, nama, HP, data combat) */
 .chars{display:grid;grid-template-columns:1fr;gap:12px}
 .char{display:grid;grid-template-columns:144px minmax(0,1fr);grid-template-areas:'stage head' 'stats stats';gap:10px 12px;background:#12151f;border:3px solid #4a5063;padding:10px}
-.char.kaji{border-color:#2a6fd0}.char.udin{border-color:#c2331f}.char.zeno{border-color:#6a4f96}.char.yui{border-color:#b85c1e}
+.char.kaji{border-color:#2a6fd0}.char.udin{border-color:#c2331f}.char.zeno{border-color:#6a4f96}.char.yui{border-color:#b85c1e}.char.zeton{border-color:#1f6fb8}
 .stage{grid-area:stage;background:#262b3a;border-bottom:4px solid #343a4c}
 .fig{width:144px;height:192px;margin:0 auto;background-size:144px 192px;background-repeat:no-repeat;image-rendering:pixelated;image-rendering:crisp-edges}
 __CHAR_CSS__
@@ -225,8 +234,9 @@ __CHAR_CSS__
 .pt-udin{background-image:url("__PT_UDIN__")}
 .pt-zeno{background-image:url("__PT_ZENO__")}
 .pt-yui{background-image:url("__PT_YUI__")}
+.pt-zeton{background-image:url("__PT_ZETON__")}
 .char .nm{font-size:15px;line-height:1.3;color:#fff}
-.char.kaji .nm{color:#7fd8ff}.char.udin .nm{color:#ff8a6b}.char.zeno .nm{color:#c9a8ff}.char.yui .nm{color:#ffb03a}
+.char.kaji .nm{color:#7fd8ff}.char.udin .nm{color:#ff8a6b}.char.zeno .nm{color:#c9a8ff}.char.yui .nm{color:#ffb03a}.char.zeton .nm{color:#7fc4ff}
 .char .ds{margin:12px 0 10px;color:#c9ced9;font-size:9px}
 .hp{display:flex;align-items:center;gap:6px;font-size:9px}
 .hp .bar{flex:1 1 auto;height:14px;background:#0c0d12;border:2px solid #8089a0;padding:2px}
@@ -268,7 +278,7 @@ __GEAR_CSS__
 .tbl td{padding:9px 6px 7px;border-bottom:2px solid #252a3a;word-break:break-word}
 .tbl td.empty{text-align:center;color:#8089a0;padding:22px 6px}
 .s-ok{color:#58d66b}.s-out{color:#ff6b5a}
-.c-kaji{color:#7fd8ff}.c-udin{color:#ff8a6b}.c-zeno{color:#c9a8ff}.c-yui{color:#ffb03a}
+.c-kaji{color:#7fd8ff}.c-udin{color:#ff8a6b}.c-zeno{color:#c9a8ff}.c-yui{color:#ffb03a}.c-zeton{color:#7fc4ff}
 
 /* pre register */
 .precount{margin:14px 0 0;color:#fff}
@@ -315,7 +325,7 @@ __GEAR_CSS__
   .btn{min-width:190px;font-size:12px;padding:14px 12px 12px}
   .sec h2{font-size:16px}
   .status{font-size:16px;padding:22px 10px 19px}
-  .chars{grid-template-columns:repeat(4,1fr)}
+  .chars{grid-template-columns:repeat(5,1fr)}
   .chars{align-items:start}
   .char{grid-template-columns:1fr;grid-template-areas:'stage' 'head' 'stats';padding:14px 12px}
   .pt{width:56px;height:56px}
@@ -330,7 +340,7 @@ __GEAR_CSS__
   .ggrid{padding:14px 0 16px}
   .gn,.gv{font-size:9px}
 }
-""".replace("__PT_KAJI__", PT_KAJI).replace("__PT_UDIN__", PT_UDIN).replace("__PT_ZENO__", PT_ZENO).replace("__PT_YUI__", PT_YUI).replace("__GEAR_CSS__", GEAR_CSS).replace("__CHAR_CSS__", CHAR_CSS)
+""".replace("__PT_KAJI__", PT_KAJI).replace("__PT_UDIN__", PT_UDIN).replace("__PT_ZENO__", PT_ZENO).replace("__PT_YUI__", PT_YUI).replace("__PT_ZETON__", PT_ZETON).replace("__GEAR_CSS__", GEAR_CSS).replace("__CHAR_CSS__", CHAR_CSS)
 
 # ---------------------------------------------------------------------------
 # HOME: isi halaman depan. XHTML rapi (tag ditutup, & ditulis &amp;, < ditulis &lt;).
@@ -357,7 +367,7 @@ HOME = r"""
     <ol class='steps'>
       <li>Buka postingan Instagram <a href='https://www.instagram.com/pow.erx99/'>@pow.erx99</a> atau video <a href='https://www.youtube.com/@pow.erx99'>YouTube Power X99</a>.</li>
       <li>Tulis di kolom komentar:<br/><span class='code'>join duel &lt;nama karakter&gt;</span><br/><span class='muted'>Contoh: join duel Zeno</span></li>
-      <li>Pilih satu karakter: Kaji, Udin, Zeno, atau Yui.</li>
+      <li>Pilih satu karakter: Kaji, Udin, Zeno, Yui, atau Zeton.</li>
       <li>Tonton video duel lengkap di <a href='https://www.youtube.com/@pow.erx99'>YouTube</a>. Yang lolos ke babak berikutnya diumumkan di Instagram.</li>
     </ol>
     <p class='muted' style='margin:14px 0 0'>Pendaftaran lewat komentar Instagram atau YouTube.</p>
@@ -366,7 +376,7 @@ HOME = r"""
 
 <!-- ============ KARAKTER: kartu pratinjau ============
      Dibuat otomatis dari CHARS di atas (angka dari data combat). GIF di folder karakter/.
-     Ubah data di sana, jangan di sini. Bar HP sama panjang untuk keempatnya, seperti di game. -->
+     Ubah data di sana, jangan di sini. Bar HP sama panjang untuk kelimanya, seperti di game. -->
 <div class='sec' id='karakter'>
   <h2>KARAKTER</h2>
   <div class='chars'>
@@ -400,7 +410,7 @@ __PRE_HTML__
      Contoh baris (salin, ganti isinya):
        <tr><td>1</td><td>@namaakun</td><td class='c-kaji'>KAJI</td><td class='s-ok'>BERTAHAN</td></tr>
        <tr><td>2</td><td>@namaakun</td><td class='c-zeno'>ZENO</td><td class='s-out'>GUGUR</td></tr>
-     Kelas karakter: c-kaji, c-udin, c-zeno, c-yui. Kelas status: s-ok (BERTAHAN), s-out (GUGUR).
+     Kelas karakter: c-kaji, c-udin, c-zeno, c-yui, c-zeton. Kelas status: s-ok (BERTAHAN), s-out (GUGUR).
      =================================================== -->
 <div class='sec' id='peserta'>
   <h2>PESERTA</h2>
@@ -457,7 +467,7 @@ KABAR = [
      "Download APK terbarunya di bagian DOWNLOAD GAME di atas."),
     ("13 Des 2026", "ZETON, KARAKTER KELIMA",
      "Stickman biru berlengan besar. HP 1100, jurus Hantaman Tanah, dan bisa memakai gear. "
-     "Kartu karakternya menyusul di halaman ini."),
+     "Kartu karakternya sudah ada di halaman ini, dan \"join duel Zeton\" sekarang tercatat sebagai pre register."),
 ]
 KABAR_HTML = "<div class='sec' id='kabar'>\n  <h2>KABAR</h2>\n  <div class='panel'>\n" + "\n".join(
     "    <div class='kabar'><div class='kdate'>%s</div><div class='ktitle'>%s</div><p>%s</p></div>" % (d, t, b)
