@@ -1,2 +1,205 @@
-# stickman-duel
-Stickman Duel game updates
+# Stickman Duel (Godot)
+
+Game duel stickman gaya pixel oleh **Power X99**, dibangun di Godot 4.8.
+
+## Download (Android)
+
+Ambil APK terbaru dari halaman
+[Releases](https://github.com/powerx99/stickman-duel/releases), pasang di
+HP Android, main. HP akan minta izin pasang dari sumber tidak dikenal
+sekali, itu normal karena game ini belum di Play Store. Kalau sudah punya
+versi sebelumnya, game bisa update sendiri dari dalam game (tombol
+**CEK UPDATE**).
+
+Download the latest APK from the
+[Releases](https://github.com/powerx99/stickman-duel/releases) page and
+install it on your Android phone. If you already have an earlier version,
+the game can update itself in-game.
+
+## Rilis otomatis
+
+Setiap push ke `main`, GitHub Actions (`.github/workflows/build.yml`)
+build, menjalankan tes, mengekspor APK Android, dan menerbitkan rilis
+kalau versinya naik. Versi tinggal di satu file, `version.txt`. Cara
+rilis versi baru: naikkan `version` + `version_code` + `notes` di
+`version.txt`, jalankan `python3 tools/release_version.py apply`, commit,
+push ke `main`. Rilis `v<versi>` terbit sendiri dan `update.json` (yang
+dibaca cek update di dalam game) diperbarui paling akhir oleh workflow.
+
+Catatan pengembangan di bawah ini adalah riwayat pembangunan game-nya.
+Tahap pertama (2026-12-13): **kontroler karakter** — Kaji di arena gelap.
+Tahap kedua (2026-12-13): **paket VFX pertama** — hit flash, impact, shockwave
+(gaya efek sekali main StykAnimate, dibuat ulang native di Godot).
+Tahap keempat (2026-12-13): **musik latar** — phonk bass boosted dari chat
+Music (demo online ACE Music, salinan bass-boosted), diputar berulang dari
+awal scene di `audio/musik-latar-phonk.mp3`, volume -8 dB (pilihan Muse,
+supaya di bawah suara pertarungan nanti), tombol **M** untuk mati/nyala.
+Tahap ketiga (2026-12-13): **jalan motion-capture** — jalan prosedural diganti
+clip walk CMU dari library gerakan stickman kita, seperti orang sungguhan
+berjalan (tumit/jari kaki, ayunan tangan berlawanan, bob badan).
+Tahap keempat (2026-12-13, permintaan kanzo "semua animasi jalan, berdiri,
+lompat ambil dari data stickman yang jalan di kota"): **berdiri dan lompat
+juga motion-capture** dari library yang sama — idle CMU 77_02 (104 frame
+loop, berdiri santai bergoyang halus, dimainkan real time) dan lompat di
+tempat CMU 16_01 (66 frame; fase udara disinkronkan ke lengkung fisika
+lewat kecepatan vertikal, jadi puncak clip ketemu puncak lompatan dan kaki
+clip menyentuh tanah saat badan mendarat, lalu pose serap/recover mendarat
+dimainkan real time). Semua pose blend beberapa frame di antara keadaan.
+Tahap kelima (2026-12-13, kanzo: jongkok prosedural "aneh", lalu memilih
+"Pasang jongkok dalam"): **jongkok juga motion-capture** — clip crouch
+CMU 77_09 (25 frame loop @30fps, jongkok dalam ditahan, subjek/yaw sama
+dengan idle jadi blend dari berdiri mulus), dimainkan real time. Sekarang
+berdiri/jalan/lompat/jongkok semuanya dari data mocap.
+
+## Cara menjalankan
+
+Godot terpasang di `~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64`.
+
+```sh
+~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --path ~/workspace/godot/stickman-duel
+```
+
+Tes otomatis (tanpa layar):
+
+```sh
+~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --headless \
+  --path ~/workspace/godot/stickman-duel res://tests/test_controller.tscn
+~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --headless \
+  --path ~/workspace/godot/stickman-duel res://tests/test_vfx.tscn
+~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --headless \
+  --path ~/workspace/godot/stickman-duel res://tests/test_walk.tscn
+~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --headless \
+  --path ~/workspace/godot/stickman-duel res://tests/test_idle_jump.tscn
+~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --headless \
+  --path ~/workspace/godot/stickman-duel res://tests/test_music.tscn
+```
+
+## Kontrol
+
+- **A/D atau panah kiri/kanan** — jalan
+- **W / panah atas / Spasi** — lompat
+- **S / panah bawah** — jongkok (tidak bisa jalan saat jongkok)
+- Tombol sentuh di layar: `<` `>` kiri bawah, `JONGKOK` `LOMPAT` kanan bawah
+  (bisa juga diklik mouse)
+- **1/2/3/4** — demo VFX sementara (belum ada combat): hit flash, impact,
+  shockwave, heavy (impact besar + shockwave + guncangan kamera).
+  Tombol sentuh `FLASH` `IMPACT` `SHOCK` `HEAVY` kanan atas
+- **M** — musik latar mati/nyala
+
+## Isi proyek
+
+- `scenes/main.tscn` — scene utama (pohon node dibangun dari kode)
+- `scripts/main.gd` — input, arena, lantai/dinding, tombol sentuh, bayangan
+- `scripts/player.gd` — kontroler Kaji (CharacterBody2D)
+- `scripts/figure.gd` — gambar Kaji + pose: berdiri/jalan/lompat/jongkok
+  dari clip mocap (fase jalan mengikuti jarak tanah supaya kaki tertanam
+  tidak meluncur, fase lompat mengikuti kecepatan vertikal)
+- `scripts/mocap_clip.gd` — pemutar clip mocap (interpolasi + renorm tulang,
+  sama seperti `samplePose` di library Remotion)
+- `data/walk_clip.json` — clip walk (CMU 16_15, 34 frame loop @30fps)
+- `data/idle_clip.json` — clip idle/berdiri (CMU 77_02, 104 frame loop)
+- `data/jump_clip.json` — clip lompat di tempat (CMU 16_01, 66 frame)
+- `data/crouch_clip.json` — clip jongkok dalam (CMU 77_09, 25 frame loop)
+  semuanya diekspor dari `src/motion/clips.json` library Remotion
+- `tools/export_walk_clip.py` — ekspor clip dari library ke `data/`;
+  clip lain (idle, run, dst.) bisa menyusul lewat jalur yang sama:
+  `python3 tools/export_walk_clip.py idle` lalu muat dengan `mocap_clip.gd`
+- `scripts/stage.gd` — latar arena gelap
+- `scripts/vfx.gd` — efek sekali main reusable: `VFX.hit_flash/impact/shockwave`
+  (posisi, arah, warna, intensitas; menghapus diri sendiri)
+- `tests/test_vfx.gd` — tes spawn/bersih VFX + flash figur
+- `tools/capture_vfx.gd` — demo terjadwal VFX untuk screenshot/video
+- `tests/test_controller.gd` — tes input otomatis dengan angka
+- `tests/test_walk.gd` — tes blend jalan mocap, fase vs jarak, slide kaki
+- `tests/test_idle_jump.gd` — tes idle mocap real time + sinkron lompat + jongkok mocap
+- `tools/capture_idle_jump.gd` — demo v4 (berdiri mocap, lompat mocap)
+- `tools/capture_crouch.gd` — demo v5 (jongkok mocap, screenshot jongkok)
+- `audio/musik-latar-phonk.mp3` — musik latar (phonk dari chat Music,
+  loop lewat pengaturan impor); pemutarnya di `scripts/main.gd`
+  (`_build_music`, `toggle_music`)
+- `tests/test_music.gd` — tes musik termuat, loop, main dari awal, toggle M
+- `tools/capture.gd` — demo terjadwal untuk screenshot/video
+- `tools/capture_walk.gd` — demo jalan mocap (screenshot per fase langkah)
+
+Belum ada: combat, HUD, menu, karakter kedua, VFX damage/teleport/power-up.
+
+## Kontroler Android + APK (2026-12-14)
+
+- `scripts/touch_controls.gd` — kontroler sentuh multi-touch: ◀ ▶ besar
+  kiri bawah (tahan, bisa geser antar tombol), LOMPAT besar + JONGKOK
+  kanan bawah, tombol MUSIK kiri atas, baris VFX demo kanan atas.
+  Tiap jari dilacak sendiri, jadi tahan arah + ketuk LOMPAT bersamaan
+  jalan. Mouse juga bisa untuk tes di desktop. Keyboard tetap jalan.
+- `tests/test_touch.gd` — tes multi-touch sintetis; `tools/capture_touch.gd`
+  — demo kontroler Android.
+- APK debug arm64: `~/workspace/your_files/stickman-duel-android.apk`
+  (preset "Android" di `export_presets.cfg`, paket
+  com.powerx99.stickmanduel, minSdk 24). Ekspor ulang:
+  `godot --headless --path . --export-debug "Android" <path.apk>`.
+  Toolchain di `~/workspace/tools/` (jdk17, android-sdk build-tools
+  36.1.0 + platform android-36); template ekspor 4.8 di
+  `~/.local/share/godot/export_templates/4.8.stable/` (android saja).
+
+## Cek update di dalam game (2026-12-14, kanzo: "Buatkan cek update di dalam game")
+
+- `scripts/update_checker.gd` — saat game mulai (dan tombol **CEK UPDATE**
+  kiri atas, di bawah MUSIK; label versi di bawahnya) game mengambil
+  manifest JSON kecil dari konstanta `MANIFEST_URL`. Kalau `version_code`
+  manifest lebih besar dari versi terpasang, muncul popup
+  "UPDATE TERSEDIA / Versi X (sekarang vY)" + catatan rilis + tombol
+  **UPDATE** / **NANTI**. UPDATE mengunduh APK (bar kemajuan %) ke
+  `user://stickman-duel-update.apk`, lalu memicu pemasangan Android.
+  Android **selalu** minta konfirmasi pasang dari pengguna di luar Play
+  Store (dan sekali izin "pasang aplikasi tidak dikenal" untuk game ini);
+  itu ditulis juga di popup. Semua kegagalan (offline, manifest rusak,
+  unduhan gagal) gagal tenang dalam Bahasa Indonesia, tidak menghalangi
+  permainan; cek otomatis yang gagal tidak menampilkan apa-apa.
+- **Hosting: GitHub** (dipilih kanzo 2026-12-14, "Pakai GitHub").
+  Repo publik https://github.com/powerx99/stickman-duel (branch `main`).
+  `MANIFEST_URL` =
+  `https://raw.githubusercontent.com/powerx99/stickman-duel/main/update.json`
+  (file `update.json` di akar repo, di-commit ke `main`). APK tiap rilis
+  diunggah sebagai aset GitHub Release, URL unduh langsung bentuknya
+  `https://github.com/powerx99/stickman-duel/releases/download/v<versi>/stickman-duel-android-v<versi>.apk`.
+  Manifest di akar proyek: `{"version", "version_code", "apk_url",
+  "notes"}` — URL manifest dan `apk_url` menunjuk langsung ke file
+  mentah (JSON/APK), bukan halaman web.
+- Versi sekarang **0.3 / versionCode 3** (v0.2/code 2 cek update tapi
+  URL placeholder; APK pertama 1.0/code 1;
+  konstanta `VERSION`/`VERSION_CODE` di `update_checker.gd` harus selalu
+  sama dengan `version/name`/`version/code` di `export_presets.cfg` dan
+  `config/version` di `project.godot`). Izin Android ditambah:
+  `INTERNET` + `REQUEST_INSTALL_PACKAGES`.
+- `tests/test_update.gd` + `tests/fixtures_update/` — tes lokal HTTP:
+  versi lama mendeteksi update, unduhan cocok ukuran+MD5, sudah terbaru
+  tanpa popup, manifest rusak dan offline gagal tenang.
+  `tools/capture_update.gd` — screenshot popup contoh.
+
+### Cara rilis versi baru (GitHub)
+
+Otomatis sejak 2026-12-14 (kanzo memilih source publik seperti
+NEKOSTAGE; workflow `.github/workflows/build.yml`):
+
+1. Naikkan `version`, `version_code` (harus selalu naik), dan `notes`
+   di `version.txt` — satu-satunya sumber versi.
+2. Jalankan `python3 tools/release_version.py apply` (menyinkronkan
+   `project.godot`, `export_presets.cfg`, `scripts/update_checker.gd`).
+3. Commit dan push ke `main`. GitHub Actions build, menjalankan semua
+   tes, mengekspor APK, memverifikasi versi + tanda tangan APK, lalu —
+   hanya kalau tag `v<versi>` belum ada — menerbitkan GitHub Release
+   dengan aset `stickman-duel-android-v<versi>.apk` dan memperbarui
+   `update.json` paling akhir (commit `[skip ci]`).
+4. Selesai: pemain membuka game, popup update muncul, tap UPDATE,
+   konfirmasi pasang Android sekali.
+
+Kunci tanda tangan APK (yang sama sejak v0.3, supaya update menimpa
+versi lama tanpa menghapus data) disimpan sebagai secret GitHub Actions
+`ANDROID_KEYSTORE_B64` + `ANDROID_KEYSTORE_PASSWORD`, tidak pernah masuk
+repo (`.gitignore` menolak `*.keystore`). Push tanpa menaikkan versi
+hanya build + tes, rilis lama tidak ditimpa.
+
+## Kredit motion capture
+
+Gerakan berdiri, berjalan, dan melompat memakai data CMU Graphics Lab Motion Capture Database.
+The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+Baris kredit ini wajib ikut saat game/video dipublikasikan.

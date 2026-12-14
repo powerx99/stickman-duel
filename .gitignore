@@ -1,0 +1,15 @@
+# Godot (file .import tetap disimpan: isinya pengaturan impor, mis. loop musik)
+.godot/
+
+# Hasil build / demo lokal
+out/
+dist/
+*.apk
+*.idsig
+!tests/fixtures_update/*.apk
+*.avi
+
+# Rahasia: kunci tanda tangan tidak pernah masuk repo.
+# Di GitHub Actions kunci datang dari secret ANDROID_KEYSTORE_B64.
+*.keystore
+*.jks
