@@ -34,7 +34,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Baca versi dari version.txt
         id: ver
@@ -56,14 +56,14 @@ jobs:
             echo "Rilis ${{ steps.ver.outputs.tag }} belum ada: akan diterbitkan setelah build hijau."
           fi
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Cache Godot + template ekspor Android
         id: godot-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.godot-ci
           key: godot-${{ env.GODOT_VERSION }}-linux-android-templates-v1
@@ -168,7 +168,7 @@ jobs:
           echo "Signer SHA-256: $digest"
           test "$digest" = "$SIGNER_SHA256"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: stickman-duel-android-v${{ steps.ver.outputs.version }}
           path: dist/${{ steps.ver.outputs.apk }}
