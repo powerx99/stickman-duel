@@ -15,14 +15,19 @@ extends Node2D
 ## travelled, at any controller speed. Idle plays in real time.
 ## Jump phase is synced to the physics arc (see _update_anim).
 
-const S := 1.15               # sheet units -> screen px (~400 px tall fighter)
-const HEAD_R := 30.0 * S
-const TORSO := 140.0 * S
-const UPPER_ARM := 62.0 * S
-const FOREARM := 58.0 * S
-const THIGH := 78.0 * S
-const SHIN := 78.0 * S
-const LINE_W := 13.0
+# v0.8: desain sama persis promosi. K = px game per unit dunia
+# promosi (sheet: kepala r30, torso 140, lengan 62+58, kaki 82+82,
+# garis 13). Semua ukuran gambar di bawah = ukuran sumber Remotion
+# (StickmanDuel/StickmanDark/StickmanSamuraiPixel/StickmanZetonV3)
+# dikali K, tanpa pembesaran/pengecilan lain.
+const K := 1.05
+const HEAD_R := 30.0 * K
+const TORSO := 140.0 * K
+const UPPER_ARM := 62.0 * K
+const FOREARM := 58.0 * K
+const THIGH := 82.0 * K
+const SHIN := 82.0 * K
+const LINE_W := 13.0 * K
 
 const COL_NEAR := Color(0.96, 0.96, 0.95)        # Kaji white
 const COL_FAR := Color(0.55, 0.58, 0.64)         # far-side limbs, darker
@@ -76,6 +81,11 @@ var dodging := false
 var hitstun := false
 var ko_amount := 0.0
 var sheathed := false
+# Untuk harness perbandingan pose-sama (tools/capture_sama.gd):
+# pose_override menggantikan pose mocap, frozen_time membekukan
+# animasi aura supaya screenshot bisa dibandingkan frame promosi.
+var pose_override := {}
+var frozen_time := -1.0
 
 
 func set_character(id: String) -> void:
@@ -130,7 +140,7 @@ func joint_world(name: String) -> Vector2:
 func _physics_process(delta: float) -> void:
 	if _flash_left > 0.0:
 		_flash_left -= delta
-	_time += delta
+	_time = frozen_time if frozen_time >= 0.0 else _time + delta
 	if player != null:
 		_update_anim(delta)
 		_joints = _compute_pose()
@@ -207,6 +217,12 @@ func _tint(col: Color) -> Color:
 ## it, mocap jump over that, mocap crouch on top. Limb
 ## brightness eases the same way toward each clip's depth shading.
 func _compute_pose() -> Dictionary:
+	if not pose_override.is_empty():
+		_near_t = {"arm_near": 1.0, "arm_far": 0.0,
+			"leg_near": 1.0, "leg_far": 0.0}
+		var op := pose_override.duplicate()
+		_apply_combat_pose(op)
+		return op
 	var pose := _mocap_joints(_idle, idle_phase)
 	var near := _near_of(pose)
 	if walk_weight > 0.0:
@@ -234,6 +250,11 @@ func _compute_pose() -> Dictionary:
 ## dari pose mocap ke pose aba-aba lalu pose pukul lalu kembali.
 ## Offset dalam px lokal dari bahu, x mengikuti arah hadap.
 func _apply_combat_pose(pose: Dictionary) -> void:
+	# Pose harness perbandingan tidak ditimpa sikap siaga.
+	if not pose_override.is_empty() and combat_pose == "" \
+			and not blocking and not dodging and not hitstun \
+			and ko_amount <= 0.0:
+		return
 	var f := float(_facing())
 	if ko_amount > 0.0:
 		var ang := -f * 1.38 * clampf(ko_amount, 0.0, 1.0)
@@ -259,21 +280,57 @@ func _apply_combat_pose(pose: Dictionary) -> void:
 		_set_arm(pose, "far", Vector2(-f * 60.0, -40.0))
 		return
 	if combat_pose == "":
+		# Sikap siaga hanya saat berdiri; jalan/lompat/jongkok
+		# tetap pose mocap (dicampur halus menurut bobotnya).
+		var gw := 1.0 - maxf(walk_weight,
+			maxf(jump_weight, crouch_weight))
+		if gw <= 0.001:
+			return
+		var orig := {}
+		for key in ["elbow_near", "hand_near", "elbow_far",
+				"hand_far", "neck", "head"]:
+			orig[key] = pose[key]
+		# Sikap siaga = pose sumber promosi tiap karakter (offset
+		# tangan dari leher, unit dunia x K; sudut 0 = ke bawah).
 		if character_id == "zeton":
-			# Sikap siaga: lengan otot menekuk di depan badan
-			# (pose promosi), tidak menggantung menyatu dengan torso.
-			_set_arm(pose, "near", Vector2(f * 104.0, 36.0))
-			_set_arm(pose, "far", Vector2(f * 62.0, 88.0))
+			# Flex dua bisep V3 dari samping: siku keluar 94,
+			# tangan naik 76 dari siku (near depan, far belakang).
+			_set_arm_exact(pose, "near", Vector2(f * 111.0, 40.0),
+				Vector2(f * 131.0, -36.0))
+			_set_arm_exact(pose, "far", Vector2(-f * 94.0, 40.0),
+				Vector2(-f * 114.0, -36.0))
 		elif character_id == "zeno":
-			# Sikap promosi: lengan terentang siap, badan membungkuk.
-			_set_arm(pose, "near", Vector2(f * 92.0, 52.0))
-			_set_arm(pose, "far", Vector2(-f * 78.0, 36.0))
-			_lean(pose, f * 14.0)
+			# StickmanDark: siku dir(38,62)/dir(-34,62), tangan
+			# dir(14,58)/dir(-6,58) dari siku.
+			_set_arm_exact(pose, "near", Vector2(f * 38.2, 48.9),
+				Vector2(f * 52.2, 105.2))
+			_set_arm_exact(pose, "far", Vector2(-f * 34.7, 51.4),
+				Vector2(-f * 40.8, 109.1))
+			_lean(pose, f * 10.0)
 		elif character_id == "yui" and not sheathed:
-			# Sikap siaga chudan promosi: dua tangan memegang katana
-			# di depan badan, bilah mengarah ke lawan.
-			_set_arm(pose, "near", Vector2(f * 134.0, -16.0))
-			_set_arm(pose, "far", Vector2(f * 98.0, -6.0))
+			# Chudan StickmanSamuraiPixel: tangan depan leher+(80,54),
+			# tangan belakang 34 di belakangnya sepanjang sumbu katana
+			# 100 derajat; siku IK menekuk ke bawah-belakang.
+			_set_arm_exact(pose, "near", Vector2(f * 52.0, 96.0),
+				Vector2(f * 80.0, 54.0))
+			_set_arm_exact(pose, "far", Vector2(f * 30.0, 98.0),
+				Vector2(f * 46.5, 59.9))
+		elif character_id == "kaji":
+			# Pose ready StickmanDuel: uaF45 faF95, uaB-35 faB15.
+			_set_arm_exact(pose, "near", Vector2(f * 43.8, 43.8),
+				Vector2(f * 101.6, 38.8))
+			_set_arm_exact(pose, "far", Vector2(-f * 35.6, 50.8),
+				Vector2(-f * 20.6, 106.8))
+		elif character_id == "udin":
+			# Tinju siaga: dua tangan terangkat di depan dada.
+			_set_arm_exact(pose, "near", Vector2(f * 34.0, 52.0),
+				Vector2(f * 66.0, 6.0))
+			_set_arm_exact(pose, "far", Vector2(f * 6.0, 58.0),
+				Vector2(f * 38.0, 16.0))
+		if gw < 0.999:
+			for key in orig:
+				pose[key] = (orig[key] as Vector2).lerp(pose[key], gw)
+			pose["shoulder"] = pose["neck"]
 		return
 	var t := clampf(combat_pose_t, 0.0, 1.0)
 	# Titik kunci aba-aba -> pukul untuk tangan dekat (offset bahu).
@@ -394,6 +451,18 @@ func _set_arm(pose: Dictionary, side: String, hand_off: Vector2) -> void:
 	pose["elbow_" + side] = elbow
 
 
+## Pasang lengan dengan siku+tangan eksplisit (offset unit dunia
+## promosi dari bahu, x mengikuti arah hadap, dikali K).
+func _set_arm_exact(pose: Dictionary, side: String, elbow_off: Vector2,
+		hand_off: Vector2) -> void:
+	var f := float(_facing())
+	var shoulder: Vector2 = pose["shoulder"]
+	pose["elbow_" + side] = shoulder + Vector2(f * elbow_off.x,
+		elbow_off.y) * K
+	pose["hand_" + side] = shoulder + Vector2(f * hand_off.x,
+		hand_off.y) * K
+
+
 func _lean(pose: Dictionary, dx: float) -> void:
 	pose["neck"] = (pose["neck"] as Vector2) + Vector2(dx, 0.0)
 	pose["head"] = (pose["head"] as Vector2) + Vector2(dx * 1.25, 0.0)
@@ -455,445 +524,495 @@ func _draw() -> void:
 	if _joints.is_empty():
 		return
 	var j := _joints
-	var d: Dictionary = Characters.data(character_id)
-	var near_col: Color = d["near"]
-	var far_col: Color = d["far"]
-	var col := func(limb: String) -> Color:
-		return _tint(far_col.lerp(near_col, _near_t[limb]))
-	var leg_near_col: Color = col.call("leg_near")
-	var leg_far_col: Color = col.call("leg_far")
-	var arm_near_col: Color = col.call("arm_near")
-	var arm_far_col: Color = col.call("arm_far")
-
 	match character_id:
 		"yui":
 			_draw_yui(j)
-			return
 		"zeno":
-			_draw_zeno_aura(j)
-			# Rim crimson tipis mengelilingi siluet hitam (sheet Zeno).
-			var rim := _tint(Color("#7a2436"))
-			_draw_body(j, rim, rim, rim, rim, rim, LINE_W + 6.0)
-			_draw_body(j, _tint(far_col), leg_near_col, arm_far_col,
-				arm_near_col, _tint(near_col), LINE_W)
-			draw_circle(j["head"], HEAD_R, _tint(d["head_fill"]))
-			draw_arc(j["head"], HEAD_R, 0.0, TAU, 48, rim, 4.0, true)
-			_draw_head_features(j, d)
-			draw_circle(j["hand_far"], 15.0, _tint(far_col))
-			draw_arc(j["hand_far"], 15.0, 0.0, TAU, 24, rim, 3.5, true)
-			draw_circle(j["hand_near"], 15.0, _tint(near_col))
-			draw_arc(j["hand_near"], 15.0, 0.0, TAU, 24, rim, 3.5, true)
-			return
+			_draw_zeno(j)
 		"zeton":
-			_draw_zeton(j, near_col, far_col, leg_near_col, leg_far_col)
-			return
-		_:  # Kaji / Udin polos
-			# Garis tepi gelap tipis supaya terbaca di latar terang
-			# (seperti city walker di sheet karakter).
-			var outline := Color(0.05, 0.05, 0.10, 0.45)
-			_draw_body(j, outline, outline, outline, outline, outline,
-				LINE_W + 6.0)
-			_draw_body(j, leg_far_col, leg_near_col, arm_far_col,
-				arm_near_col, _tint(near_col), LINE_W)
-			draw_circle(j["head"], HEAD_R, _tint(d["head_fill"]))
-			draw_arc(j["head"], HEAD_R, 0.0, TAU, 48,
-				_tint(near_col), LINE_W, true)
-			draw_circle(j["hand_far"], 14.0, arm_far_col)
-			draw_circle(j["hand_near"], 14.0, arm_near_col)
-			if character_id == "kaji":
-				_draw_kaji_sword(j)
-				# Tangan di atas gagang pedang.
-				draw_circle(j["hand_near"], 13.0, arm_near_col)
+			_draw_zeton(j)
+		_:
+			_draw_plain(j)
 
 
-## Badan stick polos: kaki jauh, lengan jauh, torso, kaki dekat,
-## lengan dekat (kepala/tangan digambar pemanggil).
-func _draw_body(j: Dictionary, leg_far: Color, leg_near: Color,
-		arm_far: Color, arm_near: Color, torso: Color,
-		width: float) -> void:
-	_draw_chain([j["hip"], j["knee_far"], j["ankle_far"], j["toe_far"]],
-		leg_far, width)
-	_draw_chain([j["shoulder"], j["elbow_far"], j["hand_far"]],
-		arm_far, width)
-	_draw_segment(j["hip"], j["neck"], torso, width)
-	_draw_chain([j["hip"], j["knee_near"], j["ankle_near"], j["toe_near"]],
-		leg_near, width)
-	_draw_chain([j["shoulder"], j["elbow_near"], j["hand_near"]],
-		arm_near, width)
+## Warna promosi, digeser ke warna flash saat kena pukul.
+func _c(hex: String) -> Color:
+	return _tint(Color(hex))
 
 
-func _draw_head_features(j: Dictionary, d: Dictionary) -> void:
-	var head: Vector2 = j["head"]
-	var f := float(_facing())
-	if character_id == "zeno":
-		# Dua mata pixel merah miring + inti pucat (sheet Zeno).
-		for k in range(2):
-			var eye := head + Vector2(f * (4.0 + k * 19.0), -3.0 + k * 2.0)
-			var s := 9.0
-			draw_rect(Rect2(eye - Vector2(s, s) * 0.5, Vector2(s, s)),
-				_tint(Color("#ff3b30")))
-			draw_rect(Rect2(eye + Vector2(-2.5, 1.0), Vector2(5, 5)),
-				_tint(Color("#ffd0c0")))
+## Unit dunia promosi -> px game.
+func _u(v: float) -> float:
+	return v * K
 
 
-# --- Zeton: biru polos, lengan sangat besar berotot -----------------------
-
-func _draw_zeton(j: Dictionary, near_col: Color, far_col: Color,
-		leg_near_col: Color, leg_far_col: Color) -> void:
-	var outline := Color(0.04, 0.08, 0.16, 0.45)
-	# Kaki + torso stick polos (garis tepi lalu warna).
-	for w in [LINE_W + 6.0, LINE_W]:
-		var lf := outline if w > LINE_W else leg_far_col
-		var ln := outline if w > LINE_W else leg_near_col
-		var tc := outline if w > LINE_W else _tint(near_col)
-		_draw_chain([j["hip"], j["knee_far"], j["ankle_far"],
-			j["toe_far"]], lf, w)
-		_draw_segment(j["hip"], j["neck"], tc, w)
-		_draw_chain([j["hip"], j["knee_near"], j["ankle_near"],
-			j["toe_near"]], ln, w)
-	# Lengan otot: jauh dulu (lebih gelap), lalu dekat.
-	var f := float(_facing())
-	_draw_muscle_arm(j["shoulder"] + Vector2(-f * 16.0, 10.0),
-		j["elbow_far"] + Vector2(-f * 12.0, 0),
-		j["hand_far"] + Vector2(-f * 10.0, 0),
-		_tint(far_col), _tint(Color("#14507f")))
-	# Kepala biru solid + poni hitam kecil menyapu (V3 resmi).
-	draw_circle(j["head"], HEAD_R, _tint(near_col))
-	_draw_zeton_fringe(j)
-	_draw_muscle_arm(j["shoulder"] + Vector2(f * 18.0, 16.0),
-		j["elbow_near"] + Vector2(f * 14.0, 0),
-		j["hand_near"] + Vector2(f * 12.0, 0),
-		_tint(near_col), _tint(Color("#14507f")))
+func _chain(pts: Array, col: Color, width: float = LINE_W) -> void:
+	var arr := PackedVector2Array()
+	for p in pts:
+		arr.append(p)
+	draw_polyline(arr, col, width, true)
+	# Ujung bulat seperti linecap round SVG; lingkaran sendi hanya
+	# untuk warna pekat (warna transparan akan bertumpuk jadi titik).
+	draw_circle(pts[0], width * 0.5, col)
+	draw_circle(pts[pts.size() - 1], width * 0.5, col)
+	if col.a >= 0.99:
+		for p in pts:
+			draw_circle(p, width * 0.5, col)
 
 
-func _draw_muscle_arm(shoulder: Vector2, elbow: Vector2, hand: Vector2,
-		col: Color, line_col: Color) -> void:
-	# Proporsi promosi V3: deltoid + bisep + lengan bawah jauh lebih
-	# tebal dari garis badan, dengan garis otot/urat gelap.
-	var outline := Color(0.04, 0.08, 0.16, 0.40)
-	draw_circle(shoulder, 36.0, outline)
-	draw_circle(shoulder, 32.0, col)  # deltoid
-	_draw_segment(shoulder, elbow, outline, 56.0)
-	_draw_segment(shoulder, elbow, col, 50.0)
-	draw_circle(shoulder.lerp(elbow, 0.42), 30.0, col)  # bisep
-	_draw_segment(elbow, hand, outline, 48.0)
-	_draw_segment(elbow, hand, col, 42.0)
-	draw_circle(elbow.lerp(hand, 0.38), 26.0, col)  # lengan bawah
-	draw_circle(hand, 27.0, col)  # kepalan besar
-	# Garis otot: lengkung di bisep + urat di lengan bawah.
-	var dir := (elbow - shoulder).normalized()
-	var perp := Vector2(-dir.y, dir.x)
-	var bicep := shoulder.lerp(elbow, 0.45)
-	draw_arc(bicep, 24.0, perp.angle() - 1.1, perp.angle() + 1.1, 16,
-		line_col, 5.0, true)
-	var fdir := (hand - elbow).normalized()
-	var fperp := Vector2(-fdir.y, fdir.x)
-	var vein_a := elbow.lerp(hand, 0.25) + fperp * 8.0
-	var vein_b := elbow.lerp(hand, 0.55) - fperp * 6.0
-	var vein_c := elbow.lerp(hand, 0.82) + fperp * 5.0
-	_draw_chain([vein_a, vein_b, vein_c], line_col, 5.0)
+## Warna transparan promosi (opacity grup SVG) sebagai warna pekat
+## hasil campuran di atas latar arena gelap #111216, supaya bentuk
+## yang bertumpuk tidak makin gelap/terang seperti alpha biasa.
+func _blend_over(col: Color, alpha: float) -> Color:
+	var bg := Color("#111216")
+	return Color(col.r * alpha + bg.r * (1.0 - alpha),
+		col.g * alpha + bg.g * (1.0 - alpha),
+		col.b * alpha + bg.b * (1.0 - alpha))
 
 
-func _draw_zeton_fringe(j: Dictionary) -> void:
-	var head: Vector2 = j["head"]
-	var f := float(_facing())
-	var fringe := PackedVector2Array()
-	for i in range(13):
-		var a := lerpf(PI * 0.92, PI * 2.08, float(i) / 12.0)
-		fringe.append(head + Vector2(cos(a), sin(a)) * (HEAD_R + 3.0))
-	fringe.append(head + Vector2(f * HEAD_R * 0.98, -HEAD_R * 0.05))
-	fringe.append(head + Vector2(f * HEAD_R * 0.55, -HEAD_R * 0.34))
-	fringe.append(head + Vector2(f * HEAD_R * 0.10, -HEAD_R * 0.52))
-	fringe.append(head + Vector2(-f * HEAD_R * 0.60, -HEAD_R * 0.40))
-	fringe.append(head + Vector2(-f * HEAD_R * 0.98, -HEAD_R * 0.18))
-	draw_colored_polygon(fringe, _tint(Color("#17120f")))
+func _seg(a: Vector2, b: Vector2, col: Color,
+		width: float = LINE_W) -> void:
+	_chain([a, b], col, width)
 
 
-# --- Zeno: api hitam pixel tebal -------------------------------------------
-
-func _draw_zeno_aura(j: Dictionary) -> void:
-	# Api hitam pixel rapat memeluk siluet (kepadatan promosi):
-	# kotak-kotak di grid 10 px sepanjang tiap anggota badan +
-	# cincin di kepala + kolam rendah di kaki. Inti #050507, tipis
-	# #15101c, tepi #4a1830, bara #b02a33. Jumlah kotak dibatasi
-	# (~260) supaya ringan di HP.
-	var segs := [
-		[j["hip"], j["knee_far"]], [j["knee_far"], j["ankle_far"]],
-		[j["hip"], j["knee_near"]], [j["knee_near"], j["ankle_near"]],
-		[j["shoulder"], j["elbow_far"]], [j["elbow_far"], j["hand_far"]],
-		[j["shoulder"], j["elbow_near"]], [j["elbow_near"], j["hand_near"]],
-		[j["hip"], j["neck"]],
-	]
-	var seed := 0
-	for seg in segs:
-		var a: Vector2 = seg[0]
-		var b: Vector2 = seg[1]
-		var dir := (b - a).normalized()
-		var perp := Vector2(-dir.y, dir.x)
-		var steps := maxi(2, int(a.distance_to(b) / 17.0))
-		for i in range(steps + 1):
-			seed += 1
-			var base := a.lerp(b, float(i) / float(steps))
-			for side in [-1.0, 1.0]:
-				var h := _hash(seed * 7 + int(side > 0.0) * 131)
-				var flick := 0.5 + 0.5 * sin(_time * 6.0 + h * TAU)
-				var off := 15.0 + h * 22.0 + flick * 7.0
-				var size := 19.0 + h * 17.0
-				var pos := _px(base + perp * side * off
-					+ dir * (h - 0.5) * 14.0)
-				draw_rect(Rect2(pos - Vector2(size, size) * 0.5,
-					Vector2(size, size)), _fire_col(h, flick))
-			if seed % 3 == 0:  # inti rapat di garis badan
-				var h2 := _hash(seed * 13)
-				var size2 := 24.0 + h2 * 12.0
-				draw_rect(Rect2(_px(base) - Vector2(size2, size2) * 0.5,
-					Vector2(size2, size2)), Color("#050507"))
-	# Cincin api di kepala, lidah lebih tinggi di atas.
-	var head: Vector2 = j["head"]
-	for i in range(26):
-		var a := TAU * float(i) / 26.0
-		var h := _hash(900 + i * 29)
-		var flick := 0.5 + 0.5 * sin(_time * 5.0 + h * TAU)
-		var r := HEAD_R + 13.0 + h * 20.0 + flick * 8.0
-		if sin(a) < -0.55:
-			r += 26.0 * flick  # lidah api ke atas
-		var size := 18.0 + h * 16.0
-		var pos := _px(head + Vector2(cos(a), sin(a)) * r)
-		draw_rect(Rect2(pos - Vector2(size, size) * 0.5,
-			Vector2(size, size)), _fire_col(h, flick))
-	# Kolam api rendah di kaki + bara beterbangan.
-	for i in range(11):
-		var x := -140.0 + i * 28.0 + sin(_time * 4.0 + float(i)) * 6.0
-		var hgt := 22.0 + 16.0 * (0.5 + 0.5 * sin(_time * 5.2 + i * 1.9))
-		draw_rect(Rect2(Vector2(x - 14, -hgt), Vector2(28, hgt)),
-			Color("#15101c") if i % 2 == 0 else Color("#4a1830"))
-	for i in range(7):
-		var h := _hash(1500 + i * 41)
-		var rise := fmod(h * 300.0 + _time * (36.0 + h * 30.0), 330.0)
-		var pos := _px(Vector2((h - 0.5) * 260.0
-			+ sin(_time * 2.6 + h * TAU) * 18.0, -rise - 30.0))
-		draw_rect(Rect2(pos - Vector2(6, 6), Vector2(12, 12)),
-			Color("#b02a33"))
+func _poly(pts: Array, col: Color) -> void:
+	var arr := PackedVector2Array()
+	for p in pts:
+		arr.append(p)
+	if Geometry2D.triangulate_polygon(arr).is_empty():
+		return
+	draw_colored_polygon(arr, col)
 
 
-func _fire_col(h: float, flick: float) -> Color:
-	if h < 0.72:
-		return Color("#050507")
-	if h < 0.88:
-		return Color("#15101c")
-	if h < 0.96 or flick < 0.75:
-		return Color("#4a1830")
-	return Color("#b02a33")
+func _ellipse(c: Vector2, rx: float, ry: float, col: Color,
+		rot: float = 0.0) -> void:
+	var pts := PackedVector2Array()
+	for i in range(33):
+		var a := TAU * float(i) / 32.0
+		pts.append(c + Vector2(cos(a) * rx, sin(a) * ry).rotated(rot))
+	draw_colored_polygon(pts, col)
 
 
 func _hash(n: int) -> float:
-	var x := sin(float(n) * 127.1) * 43758.5453
-	return x - floor(x)
+	# Hash integer deterministik (lebih murah dari sin di HP).
+	var x := (n * 2654435761) & 0xffffffff
+	x = (x ^ (x >> 13)) * 1274126177 & 0xffffffff
+	x = x ^ (x >> 16)
+	return float(x % 100000) / 100000.0
 
 
-## Kuantisasi ke grid pixel 10 px (gaya pixel promosi).
-func _px(v: Vector2) -> Vector2:
-	return Vector2(round(v.x / 10.0) * 10.0, round(v.y / 10.0) * 10.0)
+# --- Kaji / Udin: Stick persis StickmanDuel.tsx ----------------------------
+# Anggota belakang warna sama opacity 0.72, torso, kaki depan, kepala
+# lingkaran SOLID r30, pedang garis 8 (pommel -22, ujung +170 dari
+# tangan, palang di +16 selebar 17x2), lengan depan, tangan r9.
+# Tanpa garis tepi, tanpa kepala berongga.
+
+func _draw_plain(j: Dictionary) -> void:
+	var d: Dictionary = Characters.data(character_id)
+	var col: Color = _tint(d["near"])
+	var far := _blend_over(col, 0.72)
+	_chain([j["shoulder"], j["elbow_far"], j["hand_far"]], far)
+	_chain([j["hip"], j["knee_far"], j["ankle_far"], j["toe_far"]], far)
+	_seg(j["hip"], j["neck"], col)
+	_chain([j["hip"], j["knee_near"], j["ankle_near"], j["toe_near"]], col)
+	draw_circle(j["head"], HEAD_R, col)
+	if character_id == "kaji":
+		_draw_kaji_sword(j)
+	_chain([j["shoulder"], j["elbow_near"], j["hand_near"]], col)
+	draw_circle(j["hand_near"], _u(9.0), col)
+	if character_id == "udin":
+		draw_circle(j["hand_far"], _u(9.0), far)
 
 
-# --- Yui: samurai baju pixel ------------------------------------------------
-
-func _draw_yui(j: Dictionary) -> void:
+func _sword_dir() -> Vector2:
 	var f := float(_facing())
-	var skin := _tint(Color("#f0cdb2"))
-	var skin_far := _tint(Color("#c99a7d"))
-	_draw_yui_hair_back(j)
-	_draw_yui_scabbard(j)
-	# Lengan jauh: lengan lebar kimono + tangan kulit di gagang.
-	_draw_yui_sleeve(j["shoulder"], j["elbow_far"], j["hand_far"],
-		_tint(Color("#0f4748")))
-	_draw_segment(j["elbow_far"], j["hand_far"], skin_far, 13.0)
-	# Hakama kaki jauh, lalu badan kimono, kepala, hakama dekat.
-	_draw_yui_hakama_leg(j["hip"], j["knee_far"], j["ankle_far"],
-		j["toe_far"], _tint(Color("#1e2947")), _tint(Color("#2c3a63")))
-	_draw_yui_kimono(j)
-	draw_circle(j["head"], HEAD_R, skin)
-	_draw_yui_hair_front(j)
-	_draw_yui_face(j)
-	_draw_yui_hakama_leg(j["hip"], j["knee_near"], j["ankle_near"],
-		j["toe_near"], _tint(Color("#2c3a63")), _tint(Color("#46588c")))
-	# Lengan dekat di atas badan, tangan di gagang katana.
-	_draw_yui_sleeve(j["shoulder"], j["elbow_near"], j["hand_near"],
-		_tint(Color("#17635f")))
-	_draw_segment(j["elbow_near"], j["hand_near"], skin, 13.0)
-	_draw_yui_katana(j)
-	# Dua tangan di atas gagang.
-	draw_circle(j["hand_far"], 13.0, skin_far)
-	draw_circle(j["hand_near"], 13.0, skin)
+	# Pose ready promosi sw=150 derajat (0=bawah, 90=depan, 180=atas)
+	# -> vektor (sin150, cos150) = (0.5, -0.866) menghadap kanan.
+	var ang := deg_to_rad(150.0)
+	if combat_pose in ["slash", "heavy_slash"]:
+		ang = deg_to_rad(lerpf(232.0, 58.0, smoothstep(0.0, 1.0,
+			clampf((combat_pose_t - 0.30) / 0.35, 0.0, 1.0))))
+	elif combat_pose == "thrust":
+		ang = deg_to_rad(96.0)
+	return Vector2(sin(ang) * f, cos(ang))
 
 
-func _stepped(pts: Array, col: Color) -> void:
-	var poly := PackedVector2Array()
-	for p in pts:
-		poly.append(_px(p))
-	draw_colored_polygon(poly, col)
-
-
-func _pixel_limb(a: Vector2, b: Vector2, width: float, col: Color) -> void:
-	# Anggota berbaju pixel: kotak-kotak grid 10 px sepanjang garis.
-	var steps := maxi(2, int(a.distance_to(b) / 11.0))
-	for i in range(steps + 1):
-		var pos := _px(a.lerp(b, float(i) / float(steps)))
-		draw_rect(Rect2(pos - Vector2(width, width) * 0.5,
-			Vector2(width, width)), col)
-
-
-func _draw_yui_kimono(j: Dictionary) -> void:
-	var f := float(_facing())
-	var neck: Vector2 = j["neck"]
-	var hip: Vector2 = j["hip"]
-	var dir := (hip - neck).normalized()
-	var perp := Vector2(-dir.y, dir.x)
-	# Badan kimono trapesium bertepi bertangga (pixel), melebar ke bawah.
-	var top_l := neck - perp * 30.0 + dir * 6.0
-	var top_r := neck + perp * 30.0 + dir * 6.0
-	var bot_r := hip + perp * 54.0 + dir * 26.0
-	var bot_l := hip - perp * 54.0 + dir * 26.0
-	_stepped([top_l, top_r, bot_r, bot_l], _tint(Color("#17635f")))
-	# Sisi bayangan di belakang.
-	var shade_l := neck + perp * f * 30.0 + dir * 6.0
-	var shade_b := hip + perp * f * 54.0 + dir * 26.0
-	var shade_i := hip + perp * f * 20.0 + dir * 26.0
-	_stepped([shade_l, neck + perp * f * 4.0 + dir * 6.0, shade_i,
-		shade_b], _tint(Color("#0f4748")))
-	# Kerah krem V.
-	var collar_top := neck + dir * 2.0
-	var collar_bot := neck.lerp(hip, 0.42)
-	draw_line(collar_top - perp * 20.0, collar_bot,
-		_tint(Color("#f3e5cf")), 11.0, true)
-	draw_line(collar_top + perp * 20.0, collar_bot,
-		_tint(Color("#f3e5cf")), 11.0, true)
-	# Kelim bawah krem.
-	draw_line(bot_l, bot_r, _tint(Color("#f3e5cf")), 9.0, true)
-	# Obi plum + tali emas + pita di belakang.
-	var obi_c := neck.lerp(hip, 0.78)
-	var obi_hw := 56.0
-	_stepped([obi_c - perp * obi_hw - dir * 19.0,
-		obi_c + perp * obi_hw - dir * 19.0,
-		obi_c + perp * obi_hw + dir * 19.0,
-		obi_c - perp * obi_hw + dir * 19.0], _tint(Color("#7a3b5e")))
-	draw_line(obi_c - perp * obi_hw, obi_c + perp * obi_hw,
-		_tint(Color("#c9973f")), 6.0, true)
-	var bow := obi_c + perp * f * (obi_hw + 8.0)
-	_stepped([bow, bow + Vector2(-f * 40.0, -30.0),
-		bow + Vector2(-f * 44.0, 16.0)], _tint(Color("#9a4a72")))
-	_stepped([bow, bow + Vector2(-f * 34.0, 34.0),
-		bow + Vector2(-f * 8.0, 48.0)], _tint(Color("#7a3b5e")))
-
-
-func _draw_yui_sleeve(shoulder: Vector2, elbow: Vector2, hand: Vector2,
-		col: Color) -> void:
-	# Lengan kimono lebar menjuntai dari lengan atas (pixel).
-	var hang := elbow + Vector2(0, 92.0)
-	var hang2 := shoulder.lerp(elbow, 0.35) + Vector2(0, 104.0)
-	_stepped([shoulder + Vector2(0, -16.0), elbow + Vector2(0, -10.0),
-		hang, hang2], col)
-	_pixel_limb(shoulder, elbow, 34.0, col)
-
-
-func _draw_yui_hakama_leg(hip: Vector2, knee: Vector2, ankle: Vector2,
-		toe: Vector2, col: Color, fold: Color) -> void:
-	# Hakama lebar pixel + garis lipatan + kelim + sandal tali pink.
-	_pixel_limb(hip, knee, 50.0, col)
-	_pixel_limb(knee, ankle, 44.0, col)
-	var f := float(_facing())
-	draw_line(hip + Vector2(f * 8.0, 6.0), ankle + Vector2(f * 8.0, -8.0),
-		fold, 6.0, true)
-	draw_rect(Rect2(_px(ankle) - Vector2(26, 10), Vector2(52, 14)), fold)
-	# Sandal: alas gelap + tali pink di kaki.
-	draw_line(ankle + Vector2(-f * 12.0, 4.0), toe + Vector2(f * 8.0, 4.0),
-		_tint(Color("#2a2130")), 10.0, true)
-	draw_line(ankle + Vector2(0, -6.0), toe + Vector2(-f * 6.0, 2.0),
-		_tint(Color("#e56b8c")), 6.0, true)
-
-
-func _draw_yui_hair_back(j: Dictionary) -> void:
-	var head: Vector2 = j["head"]
-	var f := float(_facing())
-	var hair := _tint(Color("#2a1d24"))
-	# Kuncir panjang tebal dari belakang kepala turun melewati obi.
-	var tie := head + Vector2(-f * HEAD_R * 0.80, -HEAD_R * 0.62)
-	var mid := head + Vector2(-f * (HEAD_R + 30.0), 84.0)
-	var end := (j["hip"] as Vector2) + Vector2(-f * 62.0, 44.0)
-	_draw_chain([tie, mid, end], hair, 30.0)
-	_draw_chain([tie + Vector2(f * 7.0, 6.0),
-		mid + Vector2(f * 7.0, 4.0), end + Vector2(f * 5.0, -6.0)],
-		_tint(Color("#54384a")), 8.0)
-	draw_circle(tie, 12.0, _tint(Color("#e56b8c")))  # ikat pink
-
-
-func _draw_yui_hair_front(j: Dictionary) -> void:
-	var head: Vector2 = j["head"]
-	var f := float(_facing())
-	var hair := _tint(Color("#2a1d24"))
-	var cap := PackedVector2Array()
-	for i in range(15):
-		var a := lerpf(PI * 0.94, PI * 2.06, float(i) / 14.0)
-		cap.append(head + Vector2(cos(a), sin(a)) * (HEAD_R + 4.0))
-	cap.append(head + Vector2(f * HEAD_R * 0.98, -HEAD_R * 0.22))
-	cap.append(head + Vector2(f * HEAD_R * 0.30, -HEAD_R * 0.46))
-	cap.append(head + Vector2(-f * HEAD_R * 0.70, -HEAD_R * 0.38))
-	cap.append(head + Vector2(-f * HEAD_R * 0.98, -HEAD_R * 0.10))
-	draw_colored_polygon(cap, hair)
-	# Jambul samping di depan telinga.
-	_draw_chain([head + Vector2(f * HEAD_R * 0.92, -HEAD_R * 0.30),
-		head + Vector2(f * HEAD_R * 0.98, HEAD_R * 0.42)], hair, 15.0)
-	draw_arc(head, HEAD_R - 7.0, PI * 1.14, PI * 1.70, 20,
-		_tint(Color("#54384a")), 7.0, true)
-	# Pin emas miring + manik pink di ikat rambut.
-	var pin := head + Vector2(-f * HEAD_R * 0.78, -HEAD_R * 0.80)
-	draw_line(pin + Vector2(-f * 20.0, -16.0), pin + Vector2(f * 22.0, 14.0),
-		_tint(Color("#c9973f")), 6.0, true)
-	draw_circle(pin + Vector2(-f * 22.0, -18.0), 8.0,
-		_tint(Color("#e56b8c")))
-
-
-func _draw_yui_face(j: Dictionary) -> void:
-	var head: Vector2 = j["head"]
-	var f := float(_facing())
-	var eye := head + Vector2(f * 16.0, -2.0)
-	draw_circle(eye, 5.0, _tint(Color("#1c1218")))
-	draw_line(eye + Vector2(-f * 4.0, -6.0), eye + Vector2(f * 10.0, -10.0),
-		_tint(Color("#1c1218")), 4.5, true)  # bulu mata
-	draw_arc(head + Vector2(f * 14.0, 12.0), 7.0, 0.15 * PI, 0.75 * PI,
-		12, _tint(Color("#a8505e")), 3.5, true)  # mulut kecil
-	var blush := head + Vector2(f * 25.0, 9.0)
-	draw_circle(blush, 7.5, Color(0.91, 0.60, 0.63, 0.55))
-
-
-func _draw_yui_scabbard(j: Dictionary) -> void:
-	# Sarung katana di pinggang miring ke belakang + tali oranye.
-	var hip: Vector2 = j["hip"]
-	var f := float(_facing())
-	var dir := Vector2(-f * 0.88, 0.47).normalized()
-	var a := hip + Vector2(f * 18.0, -6.0)
-	var b := a + dir * 168.0
-	draw_line(a, b, _tint(Color("#2a2130")), 17.0, true)
-	draw_circle(b, 10.0, _tint(Color("#17120f")))
-	draw_line(a + dir * 26.0, a + dir * 58.0,
-		_tint(Color("#ff7a1a")), 6.0, true)
-
-
-func _draw_yui_katana(j: Dictionary) -> void:
-	# Katana panjang dua tangan, aura oranye pixel memeluk bilah
-	# (inti #ffd166, tengah #ffb03a, tepi #ff7a1a, halo #f26419).
+func _draw_kaji_sword(j: Dictionary) -> void:
 	var hand: Vector2 = j["hand_near"]
+	var dir := _sword_dir()
+	var blade := _c("#7fd8ff")
+	_seg(hand - dir * _u(22.0), hand + dir * _u(170.0), blade, _u(8.0))
+	var g0 := hand + dir * _u(16.0)
+	var perp := Vector2(-dir.y, dir.x)
+	_seg(g0 - perp * _u(17.0), g0 + perp * _u(17.0), blade, _u(8.0))
+
+
+# --- Zeno: Body + api heat-grid persis StickmanDark.tsx ---------------------
+# Rim crimson 3px layar pada skala promosi 1.8 = 1.667 unit dunia,
+# opacity 0.9; badan #08080b, jauh #0d0d12, kepalan r10, mata pixel
+# sel 9px layar = 5 unit. Api: emitter tiap 13 unit sepanjang badan,
+# 4 partikel per emitter, splat ke heat grid sel 10px layar = 5.556
+# unit, ambang 0.62/1.05, rim satu sel #4a1830, ujung bara #b02a33,
+# kolam api di kaki. Grid dihitung ulang 30x/detik dan digambar
+# sebagai run mendatar menyatu supaya ringan di HP.
+
+const ZENO_CELL := 10.0 / 1.8 * K
+const ZENO_FLAME := Color("#050507")
+const ZENO_FLAME_MID := Color("#15101c")
+const ZENO_EDGE := Color("#4a1830")
+const ZENO_HOT := Color("#b02a33")
+var _zeno_cells: Array = []       # [Rect2, Color] run menyatu
+var _zeno_front: Array = []       # bara di depan badan
+var _zeno_next := 0.0
+
+
+func _draw_zeno(j: Dictionary) -> void:
+	if _time >= _zeno_next or _zeno_cells.is_empty():
+		_zeno_next = _time + 1.0 / 20.0
+		_compute_zeno_flames(j)
+	for cell in _zeno_cells:
+		draw_rect(cell[0], _tint(cell[1]))
+	var rim := _c("#7a2436")
+	rim.a = 0.9
+	var rim_w := _u(3.0 / 1.8)
+	var body := _c("#08080b")
+	var far := _c("#0d0d12")
+	var chains := [
+		[j["shoulder"], j["elbow_far"], j["hand_far"]],
+		[j["hip"], j["knee_far"], j["ankle_far"], j["toe_far"]],
+		[j["hip"], j["neck"]],
+		[j["hip"], j["knee_near"], j["ankle_near"], j["toe_near"]],
+		[j["shoulder"], j["elbow_near"], j["hand_near"]],
+	]
+	for c in chains:
+		_chain(c, rim, LINE_W + rim_w * 2.0)
+	draw_circle(j["head"], HEAD_R + rim_w, rim)
+	draw_circle(j["hand_far"], _u(10.0) + rim_w, rim)
+	draw_circle(j["hand_near"], _u(10.0) + rim_w, rim)
+	for i in chains.size():
+		_chain(chains[i], far if i < 2 else body)
+	draw_circle(j["head"], HEAD_R, body)
+	draw_circle(j["hand_far"], _u(10.0), far)
+	draw_circle(j["hand_near"], _u(10.0), body)
+	# Mata pixel miring marah (sel 5 unit, asal head+(8,2)/1.8 unit).
 	var f := float(_facing())
-	if sheathed:
-		var hip: Vector2 = j["hip"]
-		var sdir := Vector2(f * 0.94, 0.18).normalized()
-		draw_line(hip - sdir * 120.0, hip + sdir * 96.0,
-			_tint(Color("#232946")), 15.0, true)
-		draw_circle(hip + sdir * 100.0, 12.0, _tint(Color("#c9973f")))
-		draw_line(hip + sdir * 104.0, hip + sdir * 140.0,
-			_tint(Color("#17120f")), 12.0, true)
-		return
-	var dir := Vector2(f * 0.97, -0.22).normalized()
+	var e := _u(5.0)
+	var ex: float = (j["head"] as Vector2).x + f * _u(8.0 / 1.8)
+	var ey: float = (j["head"] as Vector2).y + _u(2.0 / 1.8)
+	var pulse := 0.92 + 0.08 * sin(TAU * _time * 30.0 / 45.0)
+	var eye := _c("#ff3b30")
+	eye.a = pulse
+	var core := _c("#ffd0c0")
+	# eyeCells(ex-31/1.8, +1) dan eyeCells(ex+13/1.8, -1), dicerminkan
+	# mengikuti arah hadap.
+	var cells := [
+		[ex - f * _u(31.0 / 1.8), ey - e, eye],
+		[ex - f * _u(31.0 / 1.8) + f * e, ey, eye],
+		[ex - f * _u(31.0 / 1.8) + f * e, ey, core],
+		[ex + f * _u(13.0 / 1.8), ey, eye],
+		[ex + f * _u(13.0 / 1.8) + f * e, ey - e, eye],
+		[ex + f * _u(13.0 / 1.8), ey, core],
+	]
+	for cell in cells:
+		var x: float = cell[0] if f > 0.0 else cell[0] - e
+		draw_rect(Rect2(x, cell[1], e, e), cell[2])
+	for cell in _zeno_front:
+		if (cell[0] as Rect2).get_center().distance_to(j["head"]) \
+				> HEAD_R + ZENO_CELL * 2.0:
+			draw_rect(cell[0], _tint(cell[1]))
+
+
+func _compute_zeno_flames(j: Dictionary) -> void:
+	var frame := _time * 30.0
+	# Grid lokal mengikuti rentang sendi + margin api.
+	var lo := Vector2(1e9, 1e9)
+	var hi := Vector2(-1e9, -1e9)
+	for key in j:
+		if j[key] is Vector2:
+			lo = lo.min(j[key])
+			hi = hi.max(j[key])
+	var origin := Vector2(lo.x - 110.0, lo.y - 190.0)
+	var gw := int((hi.x + 110.0 - origin.x) / ZENO_CELL) + 1
+	var gh := int((10.0 - origin.y) / ZENO_CELL) + 1
+	var heat := PackedFloat32Array()
+	heat.resize(gw * gh)
+	var bounds := [gw, -1, gh, -1]  # x0, x1, y0, y1 sel berapi
+	var splat := func(px: float, py: float, r: float, h: float) -> void:
+		var cx := (px - origin.x) / ZENO_CELL
+		var cy := (py - origin.y) / ZENO_CELL
+		var x0 := maxi(0, int(ceil(cx - r - 0.5)))
+		var x1 := mini(gw - 1, int(floor(cx + r - 0.5)))
+		var y0 := maxi(0, int(ceil(cy - r - 0.5)))
+		var y1 := mini(gh - 1, int(floor(cy + r - 0.5)))
+		if x0 <= x1 and y0 <= y1:
+			bounds[0] = mini(bounds[0], x0)
+			bounds[1] = maxi(bounds[1], x1)
+			bounds[2] = mini(bounds[2], y0)
+			bounds[3] = maxi(bounds[3], y1)
+		var r2 := r * r
+		for yy in range(y0, y1 + 1):
+			var dy := yy + 0.5 - cy
+			var row := yy * gw
+			for xx in range(x0, x1 + 1):
+				var dx := xx + 0.5 - cx
+				var d2 := dx * dx + dy * dy
+				if d2 < r2:
+					heat[row + xx] += h * (1.0 - d2 / r2)
+	# Emitter persis sumber: segmen tiap 13 unit + 14 titik kepala.
+	var emitters: Array = []  # [Vector2 px, power, out]
+	var hip: Vector2 = j["hip"]
+	var seg := func(a: Vector2, b: Vector2, power: float) -> void:
+		var n := maxi(1, int(round(a.distance_to(b) / _u(13.0))))
+		for i in range(n + 1):
+			var p := a.lerp(b, float(i) / float(n))
+			emitters.append([p, power, signf(p.x - hip.x)])
+	seg.call(j["hip"], j["neck"], 1.0)
+	seg.call(j["shoulder"], j["elbow_far"], 1.05)
+	seg.call(j["elbow_far"], j["hand_far"], 1.15)
+	seg.call(j["shoulder"], j["elbow_near"], 1.05)
+	seg.call(j["elbow_near"], j["hand_near"], 1.15)
+	seg.call(j["hip"], j["knee_far"], 0.8)
+	seg.call(j["knee_far"], j["ankle_far"], 0.7)
+	seg.call(j["hip"], j["knee_near"], 0.8)
+	seg.call(j["knee_near"], j["ankle_near"], 0.7)
+	for i in range(14):
+		var an := TAU * float(i) / 14.0
+		var p: Vector2 = j["head"] + Vector2(cos(an), sin(an)) * HEAD_R
+		emitters.append([p, 1.35 if sin(an) < 0.3 else 0.8, cos(an)])
+	var periods := [30.0, 36.0, 45.0, 60.0]
+	_zeno_front = []
+	for ei in emitters.size():
+		var em: Array = emitters[ei]
+		for k in range(3):
+			var seed := ei * 3 + k
+			var period: float = periods[int(_hash(seed * 3 + 1) * 4.0) % 4]
+			var off: float = floor(_hash(seed * 5 + 2) * period)
+			var t: float = frame + off
+			var u := fmod(t, period) / period
+			var cyc := int(floor(t / period)) % int(180.0 / period)
+			var r1 := _hash(seed * 1009 + cyc * 37 + 11)
+			var r2 := _hash(seed * 2011 + cyc * 53 + 23)
+			var r3 := _hash(seed * 3011 + cyc * 71 + 41)
+			var power: float = em[1]
+			# Sumber (skala layar 1.8): rise*S*0.62, wob px layar,
+			# drift*S*0.6 -> unit dunia: rise*0.62, wob/1.8, drift*0.6.
+			var rise := (95.0 + 200.0 * r1) * power \
+				* (u * 0.55 + u * u * 0.45) * 0.62
+			var wob := sin(u * TAU * (0.8 + r2) + r3 * TAU) \
+				* (6.0 + 16.0 * u) / 1.8
+			var drift: float = em[2] * (10.0 + 26.0 * r2) * u * 0.6
+			var base: Vector2 = em[0]
+			var px := base.x + _u((r3 - 0.5) * 16.0 / 1.8 + wob + drift)
+			var py := base.y - _u(rise)
+			var size := (2.5 + 1.5 * r2) * power * pow(1.0 - u, 0.85) + 0.4
+			var h := 0.8 * 1.3 * (1.0 - u)  # 3 partikel, kepadatan sama
+			if k == 2 and r1 > 0.78 and u > 0.3:
+				if r3 > 0.55:
+					var gx: float = floor(px / ZENO_CELL) * ZENO_CELL
+					var gy: float = floor(py / ZENO_CELL) * ZENO_CELL
+					_zeno_front.append([Rect2(gx, gy, ZENO_CELL,
+						ZENO_CELL), ZENO_HOT])
+				else:
+					splat.call(px, py, 0.75, 1.0)
+			else:
+				splat.call(px, py, size, h)
+				splat.call(px - _u(wob * 0.35),
+					py + size * ZENO_CELL * 0.95, size * 0.8, h * 0.8)
+	# Kolam api rendah di kaki.
+	for i in range(44):
+		var period: float = periods[i % 4]
+		var t: float = frame + floor(_hash(7000 + i * 13) * period)
+		var u := fmod(t, period) / period
+		var cyc := int(floor(t / period)) % int(180.0 / period)
+		var gx: float = (_hash(7100 + i * 1009 + cyc * 37) - 0.5) * _u(330.0 * 0.62)
+		var gy: float = -_u(2.0 / 1.8) - u * _u((40.0
+			+ 70.0 * _hash(7200 + i * 2011 + cyc * 53)) / 1.8)
+		splat.call(gx, gy, 2.4 * (1.0 - u) + 0.5, 0.75 * (1.0 - u))
+	# Ambang + rim satu sel, digabung jadi run mendatar.
+	_zeno_cells = []
+	for yy in range(maxi(0, bounds[2] - 1), mini(gh - 1, bounds[3] + 1) + 1):
+		if origin.y + yy * ZENO_CELL >= 0.0:
+			continue
+		var run_col := Color(0, 0, 0, 0)
+		var run_start := maxi(0, bounds[0] - 1)
+		var row := yy * gw
+		for xx in range(maxi(0, bounds[0] - 1),
+				mini(gw - 1, bounds[1] + 1) + 2):
+			var col := Color(0, 0, 0, 0)
+			if xx < gw:
+				var h := heat[row + xx]
+				if h >= 0.62:
+					col = ZENO_FLAME if h >= 1.05 else ZENO_FLAME_MID
+				else:
+					var hot_below := yy + 1 < gh \
+						and heat[row + gw + xx] >= 0.62
+					var hot_left := xx > 0 and heat[row + xx - 1] >= 0.62
+					var hot_right := xx + 1 < gw \
+						and heat[row + xx + 1] >= 0.62
+					var hot_above := yy > 0 \
+						and heat[row - gw + xx] >= 0.62
+					if hot_below or hot_left or hot_right or hot_above:
+						var tip: bool = hot_below and not hot_left \
+							and not hot_right
+						var fl := _hash(xx * 733 + yy * 911
+							+ int(frame / 3.0) % 60 * 131)
+						col = ZENO_HOT if tip and fl > 0.62 \
+							else ZENO_EDGE
+			if col != run_col:
+				if run_col.a > 0.0:
+					_zeno_cells.append([Rect2(
+						origin.x + run_start * ZENO_CELL,
+						origin.y + yy * ZENO_CELL,
+						(xx - run_start) * ZENO_CELL, ZENO_CELL),
+						run_col])
+				run_col = col
+				run_start = xx
+
+# --- Zeton: MuscleArm + fringe persis StickmanZetonV3.tsx -------------------
+# Poligon otot meruncing membengkak (halfW/bulge sumber), deltoid
+# elips 37x33, kepalan r19, garis definisi 4.5/3.6 opacity
+# 0.65/0.55/0.7, sisi jauh #1f6fb8 opacity 0.85 garis #0e3a5e,
+# kepala solid biru r30 + poni kurva sumber, tanpa garis tepi.
+
+func _muscle_outline(a: Vector2, b: Vector2, half0: float,
+		half1: float, bulge: float, bulge_at: float,
+		side_flip: bool = false) -> Array:
+	var d := b - a
+	var len := maxf(d.length(), 1.0)
+	var u := d / len
+	var n := Vector2(-u.y, u.x)
+	if n.y > 0.0:
+		n = -n
+	if side_flip:
+		n = -n
+	var top: Array = []
+	var bot: Array = []
+	for i in range(15):
+		var t := float(i) / 14.0
+		var c := a + d * t
+		var base := lerpf(half0, half1, t)
+		var cap := sqrt(maxf(0.12,
+			1.0 - pow(absf(t - 0.5) * 2.0, 6.0) * 0.55))
+		var g := exp(-pow((t - bulge_at) / 0.34, 2.0))
+		top.append(c + n * (base + bulge * g) * cap)
+		bot.append(c - n * base * 0.92 * cap)
+	bot.reverse()
+	return top + bot
+
+
+func _along(a: Vector2, b: Vector2, t: float, side: float,
+		side_flip: bool = false) -> Vector2:
+	var d := b - a
+	var len := maxf(d.length(), 1.0)
+	var u := d / len
+	var n := Vector2(-u.y, u.x)
+	if n.y > 0.0:
+		n = -n
+	if side_flip:
+		n = -n
+	return a + d * t + n * side
+
+
+func _curve_pts(p: Array, n: int = 24) -> Array:
+	var out: Array = []
+	var segs := p.size() - 1
+	for j in range(n + 1):
+		var t := float(j) / float(n) * float(segs)
+		var i := mini(segs - 1, int(floor(t)))
+		var k := t - float(i)
+		var p0: Vector2 = p[maxi(0, i - 1)]
+		var p1: Vector2 = p[i]
+		var p2: Vector2 = p[i + 1]
+		var p3: Vector2 = p[mini(segs, i + 2)]
+		var cr := func(a: float, b: float, c: float, dd: float) -> float:
+			return 0.5 * (2.0 * b + (-a + c) * k
+				+ (2.0 * a - 5.0 * b + 4.0 * c - dd) * k * k
+				+ (-a + 3.0 * b - 3.0 * c + dd) * k * k * k)
+		out.append(Vector2(cr.call(p0.x, p1.x, p2.x, p3.x),
+			cr.call(p0.y, p1.y, p2.y, p3.y)))
+	return out
+
+
+func _muscle_arm(shoulder: Vector2, elbow: Vector2, hand: Vector2,
+		fill: Color, line: Color) -> void:
+	var d := elbow - shoulder
+	var dlen := maxf(d.length(), 1.0)
+	var delt_c := shoulder + d / dlen * _u(20.0) + Vector2(0, -_u(3.0))
+	_poly(_muscle_outline(elbow, hand, _u(27.0), _u(13.0),
+		_u(15.0), 0.3, true), fill)
+	_poly(_muscle_outline(shoulder, elbow, _u(34.0), _u(24.0),
+		_u(20.0), 0.45), fill)
+	_ellipse(delt_c, _u(37.0), _u(33.0), fill, d.angle())
+	draw_circle(hand, _u(19.0), fill)
+	var delt_line := _curve_pts([
+		_along(shoulder, elbow, 0.36, _u(23.0)),
+		_along(shoulder, elbow, 0.44, _u(8.0)),
+		_along(shoulder, elbow, 0.4, -_u(14.0))])
+	var biceps_line := _curve_pts([
+		_along(shoulder, elbow, 0.18, _u(13.0)),
+		_along(shoulder, elbow, 0.48, _u(22.0)),
+		_along(shoulder, elbow, 0.8, _u(11.0))])
+	var vein := _curve_pts([
+		_along(elbow, hand, 0.12, _u(14.0), true),
+		_along(elbow, hand, 0.38, _u(7.0), true),
+		_along(elbow, hand, 0.62, _u(12.0), true),
+		_along(elbow, hand, 0.88, _u(5.0), true)])
+	var lc := line
+	lc.a = 0.65
+	_chain(delt_line, lc, _u(4.5))
+	lc.a = 0.55
+	_chain(biceps_line, lc, _u(4.5))
+	lc.a = 0.7
+	_chain(vein, lc, _u(3.6))
+
+
+func _draw_zeton(j: Dictionary) -> void:
+	var f := float(_facing())
+	var body := _c("#35a2ff")
+	var far := _blend_over(_c("#1f6fb8"), 0.85)
+	var neck: Vector2 = j["neck"]
+	var shoulder_near := neck + Vector2(f * _u(17.0), _u(4.0))
+	var shoulder_far := neck + Vector2(-f * _u(17.0), _u(4.0))
+	# Urutan sumber: lengan+kaki jauh (opacity 0.85), torso, kaki
+	# dekat, kepala+poni, lengan dekat.
+	var far_line := _c("#0e3a5e")
+	_muscle_arm(shoulder_far, j["elbow_far"], j["hand_far"],
+		far, far_line)
+	_chain([j["hip"], j["knee_far"], j["ankle_far"], j["toe_far"]], far)
+	_seg(j["hip"], neck, body)
+	_chain([j["hip"], j["knee_near"], j["ankle_near"], j["toe_near"]], body)
+	draw_circle(j["head"], HEAD_R, body)
+	# Poni: titik kurva sumber (dicerminkan mengikuti arah hadap).
+	var head: Vector2 = j["head"]
+	var fringe_src := [
+		Vector2(-0.92, -0.28), Vector2(-0.55, -0.98),
+		Vector2(0.25, -1.02), Vector2(0.95, -0.55),
+		Vector2(0.72, 0.12), Vector2(0.42, -0.34),
+		Vector2(-0.1, -0.52), Vector2(-0.62, -0.42)]
+	var fringe_pts: Array = []
+	for p in fringe_src:
+		fringe_pts.append(head + Vector2(f * p.x, p.y) * HEAD_R)
+	_poly(_curve_pts(fringe_pts, 48), _c("#17120f"))
+	_muscle_arm(shoulder_near, j["elbow_near"], j["hand_near"],
+		body, _c("#14507f"))
+
+
+# --- Yui: Figure + Katana + aura persis StickmanSamuraiPixel.tsx ------------
+# Baju (kimono/obi/hakama/sandal/lengan lebar) = bentuk poligon
+# sumber dirasterkan ke grid sel 10px layar skala 2.18 = 4.587 unit,
+# sel mengambil bentuk teratas di pusatnya, stroke jadi garis dalam
+# satu sel. Kepala/rambut/wajah/sarung/katana halus persis sumber.
+# Aura oranye heat-grid sumber (glow bilah + sedikit api).
+# Raster + aura dihitung ulang 30x/detik, digambar run menyatu.
+
+const YUI_CELL := 10.0 / 2.18 * K
+var _yui_cells: Array = []
+var _yui_aura_back: Array = []
+var _yui_aura_front: Array = []
+var _yui_next := 0.0
+
+
+func _yui_axis(j: Dictionary) -> Vector2:
+	var f := float(_facing())
 	if combat_pose in ["katana_down", "katana_diag", "nukitsuke",
 			"ultimate"]:
 		var ang := lerpf(-2.2, 0.6, smoothstep(0.0, 1.0,
@@ -901,83 +1020,620 @@ func _draw_yui_katana(j: Dictionary) -> void:
 		if combat_pose == "ultimate":
 			ang = lerpf(-2.2, 0.6, smoothstep(0.0, 1.0,
 				clampf((combat_pose_t - 0.72) / 0.16, 0.0, 1.0)))
-		dir = Vector2(cos(ang) * f, sin(ang))
-	elif combat_pose == "katana_thrust":
-		dir = Vector2(f, -0.05).normalized()
-	var perp := Vector2(-dir.y, dir.x)
-	var tip := hand + dir * 262.0
-	# Aura pixel di kedua sisi bilah + bara kecil.
-	var aura_cols := [Color("#ffd166"), Color("#ffb03a"),
-		Color("#ff7a1a"), Color("#f26419")]
-	for i in range(17):
-		var along := 30.0 + i * 14.0
-		var h := _hash(3000 + i * 37)
-		var flick := 0.5 + 0.5 * sin(_time * 10.0 + h * TAU)
-		for side in [-1.0, 1.0]:
-			var size := lerpf(25.0, 11.0, float(i) / 16.0) 				* (0.8 + flick * 0.45)
-			var pos := _px(hand + dir * along
-				+ perp * side * (7.0 + h * 9.0))
-			var c: Color = aura_cols[(i + int(side > 0.0)) % 4]
-			c.a = 0.88
-			draw_rect(Rect2(pos - Vector2(size, size) * 0.5,
-				Vector2(size, size)), c)
-	for i in range(5):
-		var h := _hash(3600 + i * 53)
-		var pos := _px(hand + dir * (60.0 + h * 190.0)
-			+ perp * (h - 0.5) * 64.0
-			+ Vector2(0, -fmod(_time * 30.0 + h * 60.0, 46.0)))
-		draw_rect(Rect2(pos - Vector2(5, 5), Vector2(10, 10)),
-			Color("#ffb03a"))
-	# Gagang navy panjang (dua tangan) + anyaman belah ketupat.
-	draw_line(hand - dir * 62.0, hand + dir * 14.0,
-		_tint(Color("#232946")), 14.0, true)
-	for i in range(4):
-		var p := hand - dir * (48.0 - i * 17.0)
-		draw_rect(Rect2(p - Vector2(5, 5), Vector2(10, 10)),
-			_tint(Color("#8fa3c8")))
-	draw_circle(hand - dir * 66.0, 9.0, _tint(Color("#c9973f")))
-	# Tsuba emas elips tegak lurus bilah.
-	var tsuba := PackedVector2Array()
-	for i in range(17):
-		var a := TAU * float(i) / 16.0
-		tsuba.append(hand + dir * 20.0
-			+ perp * cos(a) * 21.0 + dir * sin(a) * 8.0)
-	draw_colored_polygon(tsuba, _tint(Color("#c9973f")))
-	# Bilah baja + tepi terang.
-	draw_line(hand + dir * 26.0, tip, _tint(Color("#dfe8f2")), 9.0, true)
-	draw_line(hand + dir * 26.0 + perp * 2.5, tip + perp * 2.5,
-		Color(1, 1, 1, 0.9), 3.0, true)
+		return Vector2(cos(ang) * f, sin(ang))
+	if combat_pose == "katana_thrust":
+		return Vector2(f, -0.05).normalized()
+	# Sumbu siaga sumber 100 derajat dari bawah.
+	return Vector2(sin(deg_to_rad(100.0)) * f,
+		cos(deg_to_rad(100.0))).normalized()
 
 
-# --- Kaji: pedang polos ------------------------------------------------------
-
-func _draw_kaji_sword(j: Dictionary) -> void:
-	# Pedang polos resmi (item sheet): satu garis biru muda #7fd8ff
-	# dari pommel ke ujung, palang melintang warna sama.
-	var hand: Vector2 = j["hand_near"]
+func _draw_yui(j: Dictionary) -> void:
 	var f := float(_facing())
-	var ang := -0.72  # siaga diagonal ke depan-atas
-	if combat_pose in ["slash", "heavy_slash"]:
-		ang = lerpf(-2.15, 0.55, smoothstep(0.0, 1.0,
-			clampf((combat_pose_t - 0.30) / 0.35, 0.0, 1.0)))
-	elif combat_pose == "thrust":
-		ang = -0.06
-	var dir := Vector2(cos(ang) * f, sin(ang))
-	var perp := Vector2(-dir.y, dir.x)
-	var blade := _tint(Color("#7fd8ff"))
-	draw_line(hand - dir * 28.0, hand + dir * 196.0, blade, 10.0, true)
-	var guard_c := hand + dir * 20.0
-	draw_line(guard_c - perp * 20.0, guard_c + perp * 20.0, blade,
-		9.0, true)
+	var hip: Vector2 = j["hip"]
+	var neck: Vector2 = j["neck"]
+	var head: Vector2 = j["head"]
+	var torso_dir := (neck - hip).normalized()
+	# torsoPerp persis rumus sumber perp(dir)=(-dir.y, dir.x).
+	var torso_perp := Vector2(-torso_dir.y, torso_dir.x)
+	var waist := hip.lerp(neck, 0.22)
+	var chest := hip.lerp(neck, 0.78)
+	var axis := _yui_axis(j)
+	var hand_near: Vector2 = j["hand_near"]
+	var hand_far := hand_near - axis * _u(34.0)
+	var guard := hand_near + axis * _u(14.0)
+	var tip := guard + axis * _u(235.0)
+	var pommel := guard - axis * _u(62.0)
+
+	if _time >= _yui_next or _yui_cells.is_empty():
+		_yui_next = _time + 1.0 / 30.0
+		_compute_yui_pixel(j, torso_dir, torso_perp, waist, chest,
+			hand_near, hand_far)
+		_compute_yui_aura(guard, tip, hand_near, hand_far)
+
+	# Kuncir panjang di belakang semuanya (poligon sumber).
+	var tie := head + Vector2(-f * HEAD_R * 0.72, -HEAD_R * 0.78)
+	var tail_pts: Array = []
+	for i in range(9):
+		var t := float(i) / 8.0
+		tail_pts.append(Vector2(
+			tie.x - f * _u(24.0 * sin(t * PI * 0.8) + 6.0 * t),
+			tie.y + _u(228.0) * t))
+	var tail_w := func(t: float) -> float:
+		return _u(14.5 * (1.0 - t * 0.8) + 2.0)
+	var tail_poly: Array = []
+	for i in range(9):
+		tail_poly.append(tail_pts[i]
+			+ Vector2(-f * tail_w.call(float(i) / 8.0), 0))
+	tail_poly.append(tail_pts[8])
+	for i in range(8, -1, -1):
+		tail_poly.append(tail_pts[i]
+			+ Vector2(f * tail_w.call(float(i) / 8.0) * 0.8, 0))
+	_poly(tail_poly, _c("#2a1d24"))
+	var hi_pts: Array = []
+	for i in range(9):
+		hi_pts.append(tail_pts[i]
+			+ Vector2(-f * tail_w.call(float(i) / 8.0) * 0.35, 0))
+	var hi := _c("#54384a")
+	hi.a = 0.8
+	_chain(hi_pts, hi, _u(2.2))
+
+	# Baju pixel + kaki/tangan halus digambar dalam urutan sumber
+	# lewat daftar lapisan yang disimpan _compute_yui_pixel.
+	for layer in _yui_cells:
+		if layer[0] == "head_marker":
+			_draw_yui_head(j, tie)
+		elif layer[0] == "cells":
+			for cell in layer[1]:
+				draw_rect(cell[0], _tint(cell[1]))
+		elif layer[0] == "seg":
+			_seg(layer[1], layer[2], _tint(layer[3]), layer[4])
+		elif layer[0] == "poly":
+			_poly(layer[1], _tint(layer[2]))
+		elif layer[0] == "circ":
+			draw_circle(layer[1], layer[2], _tint(layer[3]))
 
 
-func _draw_chain(pts: Array, col: Color, width: float = LINE_W) -> void:
-	for i in pts.size() - 1:
-		_draw_segment(pts[i], pts[i + 1], col, width)
+	# Aura belakang, katana, aura depan.
+	for cell in _yui_aura_back:
+		var col: Color = _tint(cell[1])
+		col.a = cell[1].a
+		draw_rect(cell[0], col)
+	if sheathed:
+		_seg(hip - axis * _u(120.0), hip + axis * _u(96.0),
+			_c("#232946"), _u(15.0))
+		draw_circle(hip + axis * _u(100.0), _u(12.0), _c("#c9973f"))
+	else:
+		_draw_katana(guard, tip, pommel, axis, hand_near, hand_far)
+	for cell in _yui_aura_front:
+		var col2: Color = _tint(cell[1])
+		col2.a = cell[1].a
+		draw_rect(cell[0], col2)
 
 
-func _draw_segment(a: Vector2, b: Vector2, col: Color,
-		width: float = LINE_W) -> void:
-	draw_line(a, b, col, width, true)
-	draw_circle(a, width * 0.5, col)
-	draw_circle(b, width * 0.5, col)
+func _draw_yui_head(j: Dictionary, tie: Vector2) -> void:
+	var f := float(_facing())
+	var head: Vector2 = j["head"]
+	# Kepala, tutup rambut, wajah.
+	draw_circle(head, HEAD_R, _c("#f0cdb2"))
+	draw_arc(head, HEAD_R, 0.0, TAU, 48, _c("#b98a6d"), _u(1.6), true)
+	var cap: Array = []
+	# Busur dari (-R, 6) mengelilingi atas ke (0.92R, -0.35R).
+	var a0 := atan2(_u(6.0), -f * HEAD_R)
+	var a1 := atan2(-HEAD_R * 0.35, f * HEAD_R * 0.92)
+	var a_end := a1 + TAU if f > 0.0 else a1
+	cap.append(head + Vector2(-f * HEAD_R, _u(6.0)))
+	for i in range(1, 29):
+		var a := lerpf(a0, a_end, float(i) / 28.0)
+		cap.append(head + Vector2(cos(a), sin(a)) * HEAD_R)
+	# Dua kurva kuadrat sumber, disampling (bukan titik kontrolnya).
+	var quad := func(p0: Vector2, pc: Vector2, p1: Vector2,
+			last: int = 8) -> void:
+		for i in range(1, last + 1):
+			var t := float(i) / 8.0
+			cap.append(p0.lerp(pc, t).lerp(pc.lerp(p1, t), t))
+	quad.call(head + Vector2(f * HEAD_R * 0.92, -HEAD_R * 0.35),
+		head + Vector2(f * _u(4.0), -HEAD_R * 0.28),
+		head + Vector2(-f * HEAD_R * 0.55, -HEAD_R * 0.1))
+	quad.call(head + Vector2(-f * HEAD_R * 0.55, -HEAD_R * 0.1),
+		head + Vector2(-f * HEAD_R * 0.95, -_u(2.0)),
+		head + Vector2(-f * HEAD_R, _u(6.0)), 7)
+	_poly(cap, _c("#2a1d24"))
+	# Jambul samping di sisi belakang (depan telinga).
+	_seg(head + Vector2(-f * HEAD_R * 0.82, -_u(4.0)),
+		head + Vector2(-f * HEAD_R * 0.78, HEAD_R * 0.95),
+		_c("#2a1d24"), _u(7.0))
+	# Ikat + pin rambut.
+	draw_circle(tie, _u(8.0), _c("#e56b8c"))
+	draw_arc(tie, _u(8.0), 0.0, TAU, 24, _c("#b84a6b"), _u(1.6), true)
+	_seg(tie + Vector2(-f * _u(13.0), -_u(9.0)),
+		tie + Vector2(f * _u(12.0), _u(7.0)), _c("#c9973f"), _u(3.0))
+	draw_circle(tie + Vector2(-f * _u(14.0), -_u(10.0)), _u(4.5),
+		_c("#e56b8c"))
+	# Mata elips + bulu mata, mulut kecil, blush.
+	_ellipse(head + Vector2(f * _u(13.0), _u(1.0)),
+		_u(3.4), _u(5.0), _c("#241a20"))
+	_seg(head + Vector2(f * _u(16.0), -_u(4.0)),
+		head + Vector2(f * _u(21.0), -_u(7.0)), _c("#241a20"), _u(2.6))
+	_seg(head + Vector2(f * _u(15.0), _u(13.0)),
+		head + Vector2(f * _u(20.0), _u(12.0)), _c("#a85d68"), _u(2.4))
+	var blush := _c("#e56b8c")
+	blush.a = 0.35
+	_ellipse(head + Vector2(f * _u(4.0), _u(10.0)),
+		_u(6.0), _u(3.4), blush)
+
+
+func _draw_katana(guard: Vector2, tip: Vector2, pommel: Vector2,
+		axis: Vector2, hand_near: Vector2, hand_far: Vector2) -> void:
+	var ax_p := Vector2(-axis.y, axis.x)
+	var blade_pt := func(t: float, off: float) -> Vector2:
+		var base := guard.lerp(tip, t)
+		var curve := sin(t * PI) * _u(5.0)
+		return base + ax_p * (off - curve)
+	var edge_pts: Array = []
+	var spine_pts: Array = []
+	for i in range(11):
+		var t := float(i) / 10.0
+		var wdt := _u(4.6 * (1.0 - t * 0.55))
+		edge_pts.append(blade_pt.call(t, -wdt))
+		spine_pts.append(blade_pt.call(t, wdt))
+	var blade_poly: Array = spine_pts.duplicate()
+	var rev := edge_pts.duplicate()
+	rev.reverse()
+	blade_poly.append_array(rev)
+	_poly(blade_poly, _c("#dfe8f2"))
+	var edge_line: Array = []
+	var spine_line: Array = []
+	for p in edge_pts:
+		edge_line.append(p + ax_p * _u(2.4))
+	for p in spine_pts:
+		spine_line.append(p - ax_p * _u(1.6))
+	var steel_edge := _c("#ffffff")
+	steel_edge.a = 0.9
+	_chain(edge_line, steel_edge, _u(1.8))
+	var steel_shade := _c("#9fb2c8")
+	steel_shade.a = 0.8
+	_chain(spine_line, steel_shade, _u(1.6))
+	# Gagang + belah ketupat anyaman.
+	_poly([pommel + ax_p * _u(5.5), guard + ax_p * _u(5.5),
+		guard - ax_p * _u(5.5), pommel - ax_p * _u(5.5)], _c("#232946"))
+	for i in range(6):
+		var c := pommel.lerp(guard, 0.1 + i * 0.16)
+		var wrap := _c("#8d99c9")
+		wrap.a = 0.9
+		_poly([c + axis * _u(4.0), c + ax_p * _u(3.4),
+			c - axis * _u(4.0), c - ax_p * _u(3.4)], wrap)
+	# Tsuba elips + tutup pommel.
+	_ellipse(guard, _u(6.0), _u(15.0), _c("#c9973f"), axis.angle())
+	draw_circle(pommel, _u(6.0), _c("#c9973f"))
+	# Dua tangan menggenggam + garis jari.
+	for hi2 in range(2):
+		var h := hand_far if hi2 == 0 else hand_near
+		draw_circle(h, _u(9.5), _c("#c99a7d") if hi2 == 0
+			else _c("#f0cdb2"))
+		draw_arc(h, _u(9.5), 0.0, TAU, 24, _c("#b98a6d"), _u(1.6), true)
+		for o in [-4.5, 0.0, 4.5]:
+			_seg(h + axis * _u(o) - ax_p * _u(8.0),
+				h + axis * _u(o) + ax_p * _u(3.0),
+				_c("#b98a6d"), _u(1.7))
+
+
+## Bentuk pixel Yui persis sumber, dirasterkan per lapisan urutan
+## gambar: lengan jauh, sarung (halus), kaki belakang, torso+obi,
+## kaki depan, lengan dekat. Lapisan halus (kaki/tangan kulit,
+## sarung) disisipkan di urutan yang sama.
+func _compute_yui_pixel(j: Dictionary, torso_dir: Vector2,
+		torso_perp: Vector2, waist: Vector2, chest: Vector2,
+		hand_near: Vector2, hand_far: Vector2) -> void:
+	var f := float(_facing())
+	var hip: Vector2 = j["hip"]
+	var neck: Vector2 = j["neck"]
+	var layers: Array = []
+	# Lengan lebar (tamoto) sumber.
+	var sleeve := func(elbow: Vector2, hand: Vector2, col: String,
+			shade: String, drop: float) -> Array:
+		var hem_y := maxf(elbow.y, waist.y) + _u(drop)
+		var top_a := elbow + Vector2(-f * _u(13.0), -_u(8.0))
+		var top_b := elbow.lerp(hand, 0.38)
+		var bot_b := Vector2(top_b.x - f * _u(6.0), hem_y)
+		var bot_a := Vector2(top_a.x - f * _u(10.0), hem_y + _u(6.0))
+		var quad := [top_a, top_b, bot_b, bot_a]
+		return [
+			["poly", quad, Color(col), Color(shade)],
+			["seg", bot_a, bot_b, _u(2.4), Color("#f3e5cf"), 1.0, []],
+			["seg", top_a.lerp(bot_a, 0.25), top_b.lerp(bot_b, 0.25),
+				_u(1.6), Color(shade), 0.7, quad],
+		]
+	# Hakama kaki sumber.
+	var hakama := func(knee: Vector2, foot: Vector2, col: String,
+			far: bool) -> Array:
+		var ankle := knee.lerp(foot, 0.82)
+		var sgn := -f if far else f
+		var hip_side := hip + Vector2(sgn * _u(14.0 if far else 12.0),
+			-_u(16.0))
+		var knee_out := knee + Vector2(sgn * _u(17.0 if far else 18.0),
+			_u(2.0))
+		var hem_out := ankle + Vector2(sgn * _u(15.0 if far else 16.0),
+			_u(4.0))
+		var hem_in := ankle + Vector2(-sgn * _u(15.0), _u(6.0))
+		var knee_in := knee + Vector2(-sgn * _u(16.0 if far else 14.0),
+			_u(4.0))
+		var hip_in := hip + Vector2(-sgn * _u(10.0 if far else 8.0),
+			-_u(10.0))
+		var quad := [hip_side, knee_out, hem_out, hem_in, knee_in, hip_in]
+		return [
+			["poly", quad, Color(col),
+				Color("#212c4b" if far else "#46598c")],
+			["seg", hip_side.lerp(knee_out, 0.3),
+				hem_out.lerp(hem_in, 0.35), _u(1.7),
+				Color("#46598c"), 0.85, quad],
+			["seg", hip_in.lerp(knee_in, 0.3),
+				hem_out.lerp(hem_in, 0.72), _u(1.7),
+				Color("#46598c"), 0.85, quad],
+			["seg", hem_out, hem_in, _u(2.2), Color("#46598c"), 1.0, []],
+			["seg", foot + Vector2(-f * _u(11.0), _u(3.0)),
+				foot + Vector2(f * _u(15.0), _u(3.0)), _u(4.5),
+				Color("#2a2130"), 1.0, []],
+			["seg", foot + Vector2(f * _u(2.0), _u(2.0)),
+				foot + Vector2(f * _u(7.0), -_u(7.0)), _u(2.4),
+				Color("#e56b8c"), 1.0, []],
+		]
+	# 1) Lengan jauh pixel + tangan kulit halus.
+	var far_shapes: Array = [["seg", neck, j["elbow_far"], LINE_W,
+		Color("#0f4748"), 1.0, []]]
+	far_shapes.append_array(sleeve.call(j["elbow_far"], hand_far,
+		"#0f4748", "#0c3a3d", 48.0))
+	layers.append(["cells", _rasterize(far_shapes)])
+	layers.append(["seg", j["elbow_far"], hand_far,
+		Color("#c99a7d"), _u(11.0)])
+	# 2) Sarung katana halus.
+	var saya_top := waist + torso_perp * _u(20.0) + Vector2(0, _u(8.0))
+	var saya_dir := Vector2(sin(deg_to_rad(-58.0)) * f,
+		cos(deg_to_rad(-58.0)))
+	var saya_end := saya_top + saya_dir * _u(118.0)
+	var saya_perp := Vector2(-saya_dir.y, saya_dir.x)
+	layers.append(["poly", [saya_top + saya_perp * _u(6.0),
+		saya_end + saya_perp * _u(4.5), saya_end - saya_perp * _u(4.5),
+		saya_top - saya_perp * _u(6.0)], Color("#2a2130")])
+	layers.append(["seg", saya_top + Vector2(f * _u(2.0), _u(6.0)),
+		saya_top + Vector2(-f * _u(8.0), _u(30.0)),
+		Color("#ff8c2e"), _u(3.0)])
+	layers.append(["circ", saya_top + Vector2(-f * _u(8.0), _u(33.0)),
+		_u(4.0), Color("#ff8c2e")])
+	# 3) Kaki belakang: betis kulit halus + hakama pixel.
+	layers.append(["seg", j["knee_far"], j["ankle_far"],
+		Color("#c99a7d"), _u(11.0)])
+	layers.append(["cells", _rasterize(hakama.call(j["knee_far"],
+		j["toe_far"], "#212c4b", true))])
+	# 4) Torso kimono + kerah + obi + pita belakang (pixel).
+	var shoulder_b := neck + torso_perp * _u(19.0)
+	var shoulder_f := neck - torso_perp * _u(15.0)
+	var waist_b := waist + torso_perp * _u(26.0)
+	var waist_f := waist - torso_perp * _u(24.0)
+	var skirt_b := hip + torso_perp * _u(30.0) + Vector2(-f * _u(4.0),
+		_u(26.0))
+	var skirt_f := hip - torso_perp * _u(27.0) + Vector2(f * _u(6.0),
+		_u(24.0))
+	var torso_quad := [shoulder_b, shoulder_f, waist_f, skirt_f,
+		skirt_b, waist_b]
+	var collar_top := neck + Vector2(f * _u(3.0), -_u(4.0))
+	var collar_cross := chest.lerp(waist, 0.08)
+	var obi_top := hip.lerp(neck, 0.34)
+	var obi_bot := hip.lerp(neck, 0.1)
+	var obi_quad := [obi_top + torso_perp * _u(27.0),
+		obi_top - torso_perp * _u(25.0), obi_bot - torso_perp * _u(26.0),
+		obi_bot + torso_perp * _u(28.0)]
+	var bow_c := obi_top.lerp(obi_bot, 0.5) + torso_perp * _u(30.0)
+	var bow_tail1 := bow_c + Vector2(-f * _u(16.0), _u(64.0))
+	var bow_tail2 := bow_c + Vector2(f * _u(4.0), _u(70.0))
+	var torso_shapes := [
+		["poly", torso_quad, Color("#17635f"), Color("#0c3a3d")],
+		["seg", collar_top, collar_cross, _u(5.2),
+			Color("#f3e5cf"), 1.0, torso_quad],
+		["seg", collar_top + torso_perp * _u(10.0),
+			collar_cross - torso_perp * _u(2.0), _u(5.2),
+			Color("#f3e5cf"), 1.0, torso_quad],
+		["seg", collar_cross, waist_f + Vector2(-f * _u(2.0), _u(2.0)),
+			_u(2.2), Color("#0c3a3d"), 0.8, torso_quad],
+		["poly", obi_quad, Color("#7a3b5e"), Color("#5d2c47")],
+		["seg", obi_top.lerp(obi_bot, 0.5) + torso_perp * _u(27.0),
+			obi_top.lerp(obi_bot, 0.5) - torso_perp * _u(25.0),
+			_u(2.4), Color("#c9973f"), 0.9, obi_quad],
+		["poly", [bow_c, bow_c + Vector2(-f * _u(30.0), -_u(17.0)),
+			bow_c + Vector2(-f * _u(34.0), _u(11.0))],
+			Color("#9a4a72"), Color("#5d2c47")],
+		["poly", [bow_c, bow_c + Vector2(-f * _u(8.0), -_u(26.0)),
+			bow_c + Vector2(f * _u(10.0), -_u(8.0))],
+			Color("#9a4a72"), Color("#5d2c47")],
+		["poly", [bow_c + Vector2(-f * _u(7.0), _u(4.0)),
+			bow_c + Vector2(f * _u(3.0), _u(6.0)), bow_tail2, bow_tail1],
+			Color("#5d2c47"), Color("#7a3b5e")],
+		["circ", bow_c, _u(6.5), Color("#5d2c47"), Color("#7a3b5e")],
+	]
+	layers.append(["cells", _rasterize(torso_shapes)])
+	# 5) Kaki depan.
+	layers.append(["seg", j["knee_near"], j["ankle_near"],
+		Color("#f0cdb2"), _u(11.0)])
+	layers.append(["cells", _rasterize(hakama.call(j["knee_near"],
+		j["toe_near"], "#2c3a63", false))])
+	# 6) Lengan dekat pixel + tangan kulit halus. Kepala digambar
+	# sesudah lapisan ini di _draw_yui? Sumber: kepala sebelum
+	# lengan dekat. Lapisan ini disimpan terpisah di akhir daftar
+	# dan _draw_yui menggambar kepala di antaranya lewat penanda.
+	layers.append(["head_marker"])
+	var near_shapes: Array = [["seg", neck, j["elbow_near"], LINE_W,
+		Color("#17635f"), 1.0, []]]
+	near_shapes.append_array(sleeve.call(j["elbow_near"], hand_near,
+		"#17635f", "#0c3a3d", 52.0))
+	layers.append(["cells", _rasterize(near_shapes)])
+	layers.append(["seg", j["elbow_near"], hand_near,
+		Color("#f0cdb2"), _u(11.0)])
+	_yui_cells = layers
+
+
+## Rasterkan bentuk ke grid YUI_CELL persis PixelLayer sumber:
+## sel = bentuk teratas yang menutupi pusat sel; stroke poligon =
+## garis dalam sejauh 0.62 sel dari tepi; segmen lebar maks(w/2,
+## 0.56 sel). Dioptimalkan: tiap bentuk hanya menyentuh sel di
+## kotak pembatasnya, poligon diisi scanline. Hasil run menyatu.
+func _rasterize(shapes: Array) -> Array:
+	var min_v := Vector2(1e9, 1e9)
+	var max_v := Vector2(-1e9, -1e9)
+	for sh in shapes:
+		var pts: Array = []
+		if sh[0] == "poly":
+			pts = sh[1]
+		elif sh[0] == "seg":
+			pts = [sh[1], sh[2]]
+		else:
+			pts = [sh[1] + Vector2(-sh[2], -sh[2]),
+				sh[1] + Vector2(sh[2], sh[2])]
+		for p in pts:
+			min_v = min_v.min(p - Vector2(YUI_CELL, YUI_CELL))
+			max_v = max_v.max(p + Vector2(YUI_CELL, YUI_CELL))
+	var gx0 := int(floor(min_v.x / YUI_CELL))
+	var gy0 := int(floor(min_v.y / YUI_CELL))
+	var gw := int(floor(max_v.x / YUI_CELL)) - gx0 + 1
+	var gh := int(floor(max_v.y / YUI_CELL)) - gy0 + 1
+	var grid: Array = []
+	grid.resize(gw * gh)
+	grid.fill(Color(0, 0, 0, 0))
+	for sh in shapes:
+		if sh[0] == "poly":
+			_raster_poly(grid, gw, gh, gx0, gy0, sh[1], sh[2],
+				sh[3] if sh.size() > 3 else Color(0, 0, 0, 0))
+		elif sh[0] == "seg":
+			_raster_seg(grid, gw, gh, gx0, gy0, sh)
+		else:
+			_raster_circ(grid, gw, gh, gx0, gy0, sh)
+	var out: Array = []
+	for yy in range(gh):
+		var run_col := Color(0, 0, 0, 0)
+		var run_start := 0
+		var row := yy * gw
+		for xx in range(gw + 1):
+			var col: Color = grid[row + xx] if xx < gw \
+				else Color(0, 0, 0, 0)
+			if col != run_col:
+				if run_col.a > 0.0:
+					out.append([Rect2((gx0 + run_start) * YUI_CELL,
+						(gy0 + yy) * YUI_CELL,
+						(xx - run_start) * YUI_CELL, YUI_CELL),
+						run_col])
+				run_col = col
+				run_start = xx
+	return out
+
+
+func _raster_poly(grid: Array, gw: int, gh: int, gx0: int, gy0: int,
+		pts: Array, fill: Color, stroke: Color) -> void:
+	var min_y := 1e9
+	var max_y := -1e9
+	for p in pts:
+		min_y = minf(min_y, p.y)
+		max_y = maxf(max_y, p.y)
+	var y0 := maxi(0, int(floor(min_y / YUI_CELL)) - gy0)
+	var y1 := mini(gh - 1, int(floor(max_y / YUI_CELL)) - gy0)
+	var n := pts.size()
+	for yy in range(y0, y1 + 1):
+		var cy := (gy0 + yy) * YUI_CELL + YUI_CELL * 0.5
+		var xs: Array = []
+		for i in range(n):
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[(i + 1) % n]
+			if (a.y > cy) != (b.y > cy):
+				xs.append(a.x + (b.x - a.x) * (cy - a.y) / (b.y - a.y))
+		xs.sort()
+		var row := yy * gw
+		for k in range(0, xs.size() - 1, 2):
+			var xa := maxi(0, int(ceil((xs[k] - YUI_CELL * 0.5)
+				/ YUI_CELL)) - gx0)
+			var xb := mini(gw - 1, int(floor((xs[k + 1]
+				- YUI_CELL * 0.5) / YUI_CELL)) - gx0)
+			for xx in range(xa, xb + 1):
+				grid[row + xx] = fill
+	if stroke.a <= 0.0:
+		return
+	# Garis dalam: sel di dekat tepi yang pusatnya di dalam poligon.
+	var lim := YUI_CELL * 0.62
+	for i in range(n):
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % n]
+		var ex0 := maxi(0, int(floor((minf(a.x, b.x) - lim)
+			/ YUI_CELL)) - gx0)
+		var ex1 := mini(gw - 1, int(floor((maxf(a.x, b.x) + lim)
+			/ YUI_CELL)) - gx0)
+		var ey0 := maxi(0, int(floor((minf(a.y, b.y) - lim)
+			/ YUI_CELL)) - gy0)
+		var ey1 := mini(gh - 1, int(floor((maxf(a.y, b.y) + lim)
+			/ YUI_CELL)) - gy0)
+		var ab := b - a
+		var len2 := maxf(ab.length_squared(), 0.001)
+		for yy in range(ey0, ey1 + 1):
+			var cy := (gy0 + yy) * YUI_CELL + YUI_CELL * 0.5
+			var row := yy * gw
+			for xx in range(ex0, ex1 + 1):
+				var c := Vector2((gx0 + xx) * YUI_CELL
+					+ YUI_CELL * 0.5, cy)
+				var t := clampf((c - a).dot(ab) / len2, 0.0, 1.0)
+				if c.distance_squared_to(a + ab * t) < lim * lim \
+						and _in_poly(c, pts):
+					grid[row + xx] = stroke
+
+
+func _raster_seg(grid: Array, gw: int, gh: int, gx0: int, gy0: int,
+		sh: Array) -> void:
+	var a: Vector2 = sh[1]
+	var b: Vector2 = sh[2]
+	var lim: float = maxf(sh[3] * 0.5, YUI_CELL * 0.56)
+	var col: Color = sh[4]
+	col.a = sh[5]
+	var clip: Array = sh[6]
+	var ex0 := maxi(0, int(floor((minf(a.x, b.x) - lim)
+		/ YUI_CELL)) - gx0)
+	var ex1 := mini(gw - 1, int(floor((maxf(a.x, b.x) + lim)
+		/ YUI_CELL)) - gx0)
+	var ey0 := maxi(0, int(floor((minf(a.y, b.y) - lim)
+		/ YUI_CELL)) - gy0)
+	var ey1 := mini(gh - 1, int(floor((maxf(a.y, b.y) + lim)
+		/ YUI_CELL)) - gy0)
+	var ab := b - a
+	var len2 := maxf(ab.length_squared(), 0.001)
+	for yy in range(ey0, ey1 + 1):
+		var cy := (gy0 + yy) * YUI_CELL + YUI_CELL * 0.5
+		var row := yy * gw
+		for xx in range(ex0, ex1 + 1):
+			var c := Vector2((gx0 + xx) * YUI_CELL + YUI_CELL * 0.5, cy)
+			var t := clampf((c - a).dot(ab) / len2, 0.0, 1.0)
+			if c.distance_squared_to(a + ab * t) <= lim * lim \
+					and (clip.is_empty() or _in_poly(c, clip)):
+				grid[row + xx] = col
+
+
+func _raster_circ(grid: Array, gw: int, gh: int, gx0: int, gy0: int,
+		sh: Array) -> void:
+	var c0: Vector2 = sh[1]
+	var r: float = sh[2]
+	var ex0 := maxi(0, int(floor((c0.x - r) / YUI_CELL)) - gx0)
+	var ex1 := mini(gw - 1, int(floor((c0.x + r) / YUI_CELL)) - gx0)
+	var ey0 := maxi(0, int(floor((c0.y - r) / YUI_CELL)) - gy0)
+	var ey1 := mini(gh - 1, int(floor((c0.y + r) / YUI_CELL)) - gy0)
+	for yy in range(ey0, ey1 + 1):
+		var cy := (gy0 + yy) * YUI_CELL + YUI_CELL * 0.5
+		var row := yy * gw
+		for xx in range(ex0, ex1 + 1):
+			var c := Vector2((gx0 + xx) * YUI_CELL + YUI_CELL * 0.5, cy)
+			var dd := c.distance_to(c0)
+			if dd <= r:
+				grid[row + xx] = sh[4] if sh.size() > 4 \
+					and dd > r - YUI_CELL * 0.62 else sh[3]
+
+
+func _in_poly(p: Vector2, pts: Array) -> bool:
+	var inside := false
+	var jj := pts.size() - 1
+	for i in pts.size():
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[jj]
+		if (a.y > p.y) != (b.y > p.y) and p.x < (b.x - a.x) \
+				* (p.y - a.y) / (b.y - a.y) + a.x:
+			inside = not inside
+		jj = i
+	return inside
+
+
+## Aura katana heat-grid persis sumber (skala layar 2.18 -> unit:
+## jarak layar /2.18). Glow sepanjang bilah + 18 lidah api kecil.
+func _compute_yui_aura(guard: Vector2, tip: Vector2,
+		hand_near: Vector2, hand_far: Vector2) -> void:
+	var frame := _time * 30.0
+	var cell := YUI_CELL
+	var origin := Vector2(minf(guard.x, tip.x) - 90.0,
+		minf(guard.y, tip.y) - 150.0)
+	var gw := int((maxf(guard.x, tip.x) + 90.0 - origin.x) / cell) + 1
+	var gh := int((maxf(guard.y, tip.y) + 70.0 - origin.y) / cell) + 1
+	var heat := PackedFloat32Array()
+	heat.resize(gw * gh)
+	var splat := func(px: float, py: float, r: float, h: float) -> void:
+		var cx := (px - origin.x) / cell
+		var cy := (py - origin.y) / cell
+		var x0 := maxi(0, int(floor(cx - r)))
+		var x1 := mini(gw - 1, int(ceil(cx + r)))
+		var y0 := maxi(0, int(floor(cy - r)))
+		var y1 := mini(gh - 1, int(ceil(cy + r)))
+		var r2 := r * r
+		for yy in range(y0, y1 + 1):
+			var dy := yy + 0.5 - cy
+			var row := yy * gw
+			for xx in range(x0, x1 + 1):
+				var dx := xx + 0.5 - cx
+				var d2 := dx * dx + dy * dy
+				if d2 < r2:
+					heat[row + xx] += h * (1.0 - d2 / r2)
+	var pulse := 0.9 + 0.1 * sin(TAU * frame / 45.0)
+	var axis := (tip - guard).normalized()
+	var ax_p := Vector2(-axis.y, axis.x)
+	for i in range(47):
+		var t := float(i) / 46.0
+		var c := guard.lerp(tip, t) - ax_p * sin(t * PI) * _u(5.0)
+		splat.call(c.x, c.y, 2.3, 0.24 * pulse * (0.75 + 0.45 * t))
+		splat.call(c.x, c.y, 1.15, 0.46 * pulse * (0.8 + 0.4 * t))
+	for hpos in [hand_near, hand_far]:
+		splat.call(hpos.x, hpos.y, 2.0, 0.22 * pulse)
+	var periods := [30.0, 36.0, 45.0, 60.0]
+	_yui_aura_front = []
+	for i in range(18):
+		var t0 := 0.06 + 0.9 * _hash(4000 + i * 17)
+		var period: float = periods[int(_hash(4100 + i * 19) * 4.0) % 4]
+		var off: float = floor(_hash(4200 + i * 23) * period)
+		var tt: float = frame + off
+		var u := fmod(tt, period) / period
+		var cyc := int(floor(tt / period)) % int(180.0 / period)
+		var r1 := _hash(4300 + i * 1009 + cyc * 37)
+		var r2 := _hash(4400 + i * 2011 + cyc * 53)
+		var bx := guard.x + (tip.x - guard.x) * t0
+		var by := guard.y + (tip.y - guard.y) * t0
+		var rise := _u((34.0 + 78.0 * r1) / 2.18) \
+			* (u * 0.6 + u * u * 0.4)
+		var wob := _u(sin(u * TAU * (0.8 + r2) + r1 * TAU)
+			* (4.0 + 9.0 * u) / 2.18)
+		var px := bx + wob + _u(u * 14.0 / 2.18) * float(_facing())
+		var py := by - rise
+		if i >= 15 and u > 0.45:
+			var col := Color("#ffb03a")
+			col.a = 0.9
+			_yui_aura_front.append([Rect2(floor(px / cell) * cell,
+				floor(py / cell) * cell, cell, cell), col])
+		else:
+			var size := 1.5 * (1.0 - u) + 0.45
+			splat.call(px, py, size, 1.0 * (1.0 - u))
+			splat.call(px - wob * 0.3, py + size * cell * 0.9,
+				size * 0.8, 0.65 * (1.0 - u))
+	_yui_aura_back = []
+	for yy in range(gh):
+		var run_col := Color(0, 0, 0, 0)
+		var run_start := 0
+		for xx in range(gw + 1):
+			var col := Color(0, 0, 0, 0)
+			if xx < gw:
+				var h := heat[yy * gw + xx]
+				if h >= 1.35:
+					col = Color("#ffd166")
+					col.a = 0.95
+				elif h >= 0.75:
+					col = Color("#ffb03a")
+					col.a = 0.95
+				elif h >= 0.4:
+					col = Color("#ff7a1a")
+					col.a = 0.9
+				elif h >= 0.18:
+					col = Color("#f26419")
+					col.a = 0.45
+			if col != run_col:
+				if run_col.a > 0.0:
+					_yui_aura_back.append([Rect2(
+						origin.x + run_start * cell,
+						origin.y + yy * cell,
+						(xx - run_start) * cell, cell), run_col])
+				run_col = col
+				run_start = xx

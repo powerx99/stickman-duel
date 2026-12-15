@@ -364,3 +364,25 @@ Remotion; potret COM dicerminkan). Angka kombat, cooldown,
 tombol, alur menu, musik, dan cek update tidak berubah. Tes
 baru `tests/test_design.gd`; screenshot `desain-*.png` +
 `desain-perbandingan-promosi.png`.
+
+## Visual karakter sama persis promosi (2026-12-15, v0.8)
+
+kanzo: "Kamu fokus upgrade visual karakter biar sama dengan
+karakter video promosi, jangan berhenti jika belum sama persis".
+Gambar karakter sekarang porting langsung matematika sumber
+Remotion (unit dunia sheet x 1,05 px), diverifikasi lembar
+perbandingan pose-sama + overlay 50% (`sama-persis-*.png`,
+harness `tools/capture_sama.gd` + `tools/sama_sheet.py`):
+Kaji/Udin kepala lingkaran SOLID r30, garis 13, anggota jauh
+opacity 0,72 warna sama, pedang Kaji garis 8 panjang 170 +
+palang 17 di +16 (StickmanDuel); Zeno rim crimson 1,667 unit,
+mata pixel sel 5 unit, api hitam heat-grid emitter/partikel/
+ambang persis StickmanDark (sel 5,556 unit, dihitung 20x/detik,
+run menyatu); Yui baju bentuk poligon sumber dirasterkan grid
+4,587 unit (PixelLayer), rambut/wajah/sarung/katana/aura oranye
+heat-grid persis StickmanSamuraiPixel; Zeton poligon otot
+muscleOutline + deltoid elips 37x33 + kepalan r19 + poni kurva
+persis StickmanZetonV3, sikap siaga flex. Sikap siaga tiap
+karakter = pose sumber promosinya. Katana Yui tidak lagi
+menjulur keluar panel pilih petarung (panel di-clip). Angka
+kombat, cooldown, alur menu, dan musik tidak berubah.

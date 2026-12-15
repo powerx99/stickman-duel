@@ -81,20 +81,29 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = get_theme_default_font()
-	_preview_l = _make_preview(1)
-	_preview_r = _make_preview(-1)
+	_preview_l = _make_preview(1, Rect2(64, 300, 500, 430))
+	_preview_r = _make_preview(-1, Rect2(1356, 300, 500, 430))
 	_sfx_move = _make_sfx("res://audio/ui/ui-gerak.wav")
 	_sfx_pick = _make_sfx("res://audio/ui/ui-pilih.wav")
 
 
-func _make_preview(facing: int) -> Node2D:
+func _make_preview(facing: int, panel: Rect2) -> Node2D:
+	# Figur di dalam Control seukuran panel dengan clip_contents,
+	# supaya katana Yui/aura Zeno tidak menjulur keluar panel.
+	var clip := Control.new()
+	clip.position = panel.position
+	clip.size = panel.size
+	clip.clip_contents = true
+	clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(clip)
 	var fig := Node2D.new()
 	fig.set_script(preload("res://scripts/figure.gd"))
 	fig.idle_only = true
 	fig.standalone_facing = facing
 	fig.scale = Vector2(0.92, 0.92)
+	fig.position = Vector2(panel.size.x * 0.5, 392)
 	fig.visible = false
-	add_child(fig)
+	clip.add_child(fig)
 	return fig
 
 
@@ -155,8 +164,6 @@ func _sync_previews() -> void:
 		if char_phase == "p1" else p1_id
 	var right_id: String = Characters.ORDER[char_cursor] \
 		if char_phase == "com" else com_id
-	_preview_l.position = Vector2(314, 692)
-	_preview_r.position = Vector2(1606, 692)
 	_preview_l.visible = left_id != "acak"
 	_preview_r.visible = right_id != "acak"
 	if _preview_l.character_id != left_id:
