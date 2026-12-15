@@ -13,6 +13,7 @@ func _ready() -> void:
 	var main: Node2D = preload("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	main.show_arena()  # game opens on the menu; START first
+	main.ai_enabled = false  # tes gerak: COM jangan ikut campur
 	await _frames(10)
 	var figure: Node2D = main.player.get_node("Figure")
 	var base := _vfx_count()

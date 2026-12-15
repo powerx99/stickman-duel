@@ -684,7 +684,9 @@ func _draw_about() -> void:
 	_draw_label("START: pilih petarung, latar, waktu dan ronde",
 		Vector2(960, 700), 30, Color(1, 1, 1, 0.75))
 	_draw_label("Di arena: A/D jalan, W lompat, S jongkok, M musik, Esc menu",
-		Vector2(960, 748), 30, Color(1, 1, 1, 0.75))
+		Vector2(960, 736), 30, Color(1, 1, 1, 0.75))
+	_draw_label("Serang: tombol kombat per karakter / J K L U I, H tangkis, Spasi hindar",
+		Vector2(960, 784), 30, Color(1, 1, 1, 0.75))
 	_draw_footer("ESC / KEMBALI: MENU UTAMA")
 
 

@@ -14,6 +14,7 @@ func _ready() -> void:
 	var main: Node2D = preload("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	main.show_arena()  # game opens on the menu; START first
+	main.ai_enabled = false  # tes gerak: COM jangan ikut campur
 	await _frames(10)
 	p = main.player
 	tc = main.touch_controls
@@ -49,13 +50,13 @@ func _ready() -> void:
 		"touch_left=%s vx=%.2f" % [p.touch_left, p.velocity.x])
 
 	# JONGKOK hold: crouches and blocks movement.
-	_touch(2, Vector2(1455, 905), true)
+	_touch(2, Vector2(1610, 600), true)
 	_touch(3, Vector2(455, 875), true)
 	await _frames(20)
 	_check("crouch button crouches, blocks walk",
 		p.crouching and absf(p.velocity.x) < 1.0,
 		"crouching=%s vx=%.2f" % [p.crouching, p.velocity.x])
-	_touch(2, Vector2(1455, 905), false)
+	_touch(2, Vector2(1610, 600), false)
 	_touch(3, Vector2(455, 875), false)
 
 	# Touching empty screen presses nothing.

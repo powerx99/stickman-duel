@@ -27,19 +27,25 @@ var _touch_jump_prev := false
 # Set by main.gd when START was chosen with Space still held, so Kaji
 # does not jump the moment the arena appears; clears on release.
 var jump_suppressed := false
+# Kombat (v0.6): main.gd mengunci gerak selama menyerang/tangkis/
+# hindar/kena pukul/K.O.; knockback_x = dorongan dari pukulan lawan.
+var combat_lock := false
+var knockback_x := 0.0
 
 @onready var figure: Node2D = $Figure
 
 
 func _physics_process(delta: float) -> void:
 	var dir := 0.0
-	if Input.is_action_pressed("move_left") or touch_left:
-		dir -= 1.0
-	if Input.is_action_pressed("move_right") or touch_right:
-		dir += 1.0
+	if not combat_lock:
+		if Input.is_action_pressed("move_left") or touch_left:
+			dir -= 1.0
+		if Input.is_action_pressed("move_right") or touch_right:
+			dir += 1.0
 
 	var grounded := is_on_floor()
-	crouching = grounded and (Input.is_action_pressed("crouch") or touch_crouch)
+	crouching = grounded and not combat_lock and \
+		(Input.is_action_pressed("crouch") or touch_crouch)
 
 	if dir != 0.0 and not crouching:
 		facing = 1 if dir > 0.0 else -1
@@ -52,6 +58,9 @@ func _physics_process(delta: float) -> void:
 	if dir != 0.0 and not crouching:
 		rate = ACCEL if grounded else AIR_ACCEL
 	velocity.x = move_toward(velocity.x, target, rate * delta)
+	if absf(knockback_x) > 1.0:
+		velocity.x += knockback_x
+		knockback_x = move_toward(knockback_x, 0.0, 2600.0 * delta)
 
 	# Gravity and jump (single jump only, from the ground).
 	if grounded:
@@ -69,7 +78,7 @@ func _physics_process(delta: float) -> void:
 		jump_pressed = false
 		if not Input.is_action_pressed("jump") and not touch_jump:
 			jump_suppressed = false
-	if grounded and not crouching and jump_pressed:
+	if grounded and not crouching and not combat_lock and jump_pressed:
 		velocity.y = JUMP_VELOCITY
 
 	move_and_slide()

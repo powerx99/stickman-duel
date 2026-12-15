@@ -125,7 +125,7 @@ jobs:
         run: |
           set -euo pipefail
           for t in test_controller test_vfx test_walk test_idle_jump \
-                   test_music test_touch test_update test_menu test_match_setup; do
+                   test_music test_touch test_update test_menu test_match_setup test_combat; do
             echo "== $t =="
             godot --headless --path . "res://tests/${t}.tscn"
           done

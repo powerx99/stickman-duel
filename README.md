@@ -83,6 +83,8 @@ Tes otomatis (tanpa layar):
   --path ~/workspace/godot/stickman-duel res://tests/test_menu.tscn
 ~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --headless \
   --path ~/workspace/godot/stickman-duel res://tests/test_match_setup.tscn
+~/workspace/tools/godot/Godot_v4.8-stable_linux.x86_64 --headless \
+  --path ~/workspace/godot/stickman-duel res://tests/test_combat.tscn
 ```
 
 ## Kontrol
@@ -95,10 +97,14 @@ Yui) -> **PILIH LATAR** (Arena Gelap, Desa Jepang, Kota China, Kota
 Senja; musik pratinjau berganti mengikuti latar) -> **ATUR
 PERTANDINGAN** (waktu ronde 30/60/90 detik, jumlah ronde 1/3/5;
 bawaan 60 detik/3 ronde) -> arena dengan HUD nama/HP/timer/ronde.
-Timer habis lanjut ronde berikutnya; setelah ronde terakhir muncul
-PERTANDINGAN SELESAI (MAIN LAGI / KEMBALI KE MENU). Lawan COM masih
-berdiri idle (combat belum masuk) dan menu gear belum dipilih di
-versi ini. Pilihan petarung/latar/aturan terakhir diingat game.
+Di arena sekarang ada **kombat sungguhan** (v0.6): tombol serangan
+berbeda per karakter dengan nama + damage, **semua skill punya
+cooldown** yang tampil di tombol (menggelap, isian refill, angka
+hitung mundur), tombol TANGKIS (tahan) dan HINDAR, lawan COM
+bertarung dengan AI sederhana, HP berkurang, K.O. lanjut ronde,
+dan layar pemenang menampilkan nama karakter lalu WINNER. Menu
+gear belum dipilih di versi ini. Pilihan petarung/latar/aturan
+terakhir diingat game.
 Tombol sentuh **MENU** atau **Esc** kembali ke menu utama. VS ONLINE
 belum bisa dimainkan (panel "SEGERA HADIR" + alamat website
 turnamen). SETTING mengatur musik nyala/mati, volume musik, waktu
@@ -107,13 +113,14 @@ ronde, dan jumlah ronde, tersimpan otomatis di HP.
 Di arena:
 
 - **A/D atau panah kiri/kanan** — jalan
-- **W / panah atas / Spasi** — lompat
+- **W / panah atas** — lompat
 - **S / panah bawah** — jongkok (tidak bisa jalan saat jongkok)
-- Tombol sentuh di layar: `<` `>` kiri bawah, `JONGKOK` `LOMPAT` kanan bawah
-  (bisa juga diklik mouse)
-- **1/2/3/4** — demo VFX sementara (belum ada combat): hit flash, impact,
-  shockwave, heavy (impact besar + shockwave + guncangan kamera).
-  Tombol sentuh `FLASH` `IMPACT` `SHOCK` `HEAVY` kanan atas
+- **J/K/L/U/I** — serangan 1-5 sesuai urutan tombol karakter terpilih
+- **H / Shift (tahan)** — tangkis; **Spasi** — hindar
+- Tombol sentuh di layar: `<` `>` kiri bawah; kanan grid serangan
+  per karakter (nama + damage + cooldown), `TANGKIS` (tahan),
+  `HINDAR`, `JONGKOK`, `LOMPAT` (bisa juga diklik mouse).
+  Tombol demo VFX lama (FLASH/IMPACT/SHOCK/HEAVY) sudah dihapus.
 - **M** — musik latar mati/nyala (sama dengan SETTING di menu)
 - **Esc / tombol MENU** — kembali ke menu utama
 
@@ -132,9 +139,17 @@ Di arena:
 - `scripts/stage_art.gd` — gambar empat latar mode normal (arena
   gelap, desa Jepang, kota China, kota senja) untuk arena +
   pratinjau menu; `scripts/stage.gd` menggambarnya layar penuh
+- `scripts/combat.gd` — data kombat per karakter dari combat
+  sheet (damage/waktu/jangkauan/tangkis/hindar) + cooldown semua
+  skill (dasar = waktu serangan; khusus tambahan dari akhir
+  serangan, nilai Muse kecuali jurus 10 detik resmi)
+- `scripts/combat_fx.gd` — angka damage, lengkung tebasan,
+  gelombang tanah, semburan api, perisai tangkis
+- `audio/combat/` — suara ayunan/pukulan/tangkis/K.O. dari proyek
+  SFX stickman, volume mengikuti SETTING
 - `scripts/match_hud.gd` — HUD pertandingan: nama P1/COM, bar HP
-  (angka di dalam bar), timer, pip ronde, banner WAKTU HABIS,
-  panel PERTANDINGAN SELESAI
+  sama panjang (angka di dalam bar), timer, pip kemenangan,
+  banner K.O./WAKTU HABIS, layar nama pemenang + WINNER
 - `scripts/player.gd` — kontroler petarung P1 (CharacterBody2D)
 - `scripts/figure.gd` — gambar petarung terpilih (warna/ciri khas
   tiap karakter: lengan besar Zeton, aura+mata merah Zeno, rambut/
@@ -172,8 +187,8 @@ Di arena:
 - `tools/capture.gd` — demo terjadwal untuk screenshot/video
 - `tools/capture_walk.gd` — demo jalan mocap (screenshot per fase langkah)
 
-Belum ada: combat/AI lawan (COM masih idle), menu gear, VFX
-damage/teleport/power-up, VS ONLINE yang bisa dimainkan.
+Belum ada: menu gear, VS ONLINE yang bisa dimainkan di game,
+dialog sebelum duel.
 
 ## Kontroler Android + APK (2026-12-14)
 
@@ -216,7 +231,9 @@ damage/teleport/power-up, VS ONLINE yang bisa dimainkan.
   Manifest di akar proyek: `{"version", "version_code", "apk_url",
   "notes"}` — URL manifest dan `apk_url` menunjuk langsung ke file
   mentah (JSON/APK), bukan halaman web.
-- Versi sekarang **0.5 / versionCode 5** (v0.4/code 4 menu utama;
+- Versi sekarang **0.6 / versionCode 6** (v0.5/code 5 menu
+dioptimalkan: pilih petarung/latar/atur waktu+ronde; v0.4/code 4
+menu utama;
   v0.3/code 3 update lewat
   GitHub; v0.2/code 2 cek update tapi
   URL placeholder; APK pertama 1.0/code 1;
@@ -293,3 +310,31 @@ tersimpan. Belum di versi ini: combat/AI, menu gear. Tes baru
 `tests/test_match_setup.gd`; screenshot di
 `~/workspace/your_files/image/godot/` (pilih-petarung, pilih-latar,
 atur-pertandingan, arena-desa-jepang-yui-zeno, dst.).
+
+## Tombol kombat per karakter (2026-12-14, v0.6)
+
+kanzo: "Update tombol kombat per karakter agar bisa menyerang"
+dan "Skill harus ada cooldown". Arena sekarang duel sungguhan:
+tombol serangan kanan berubah mengikuti karakter P1 (Kaji
+Tebas/Tusuk/Tebas Berat/Kombo; Udin Pukul/Beruntun/Uppercut/
+Balasan; Zeno Pukul Api/Hantaman Bara/Cengkeraman/Injakan Api/
+Semburan Api; Yui Kirioroshi/Kesagiri/Tsuki/Nukitsuke/Tebasan
+Kilat; Zeton Tinju Berat/Sapuan Lengan/Bantingan/Hantaman
+Tanah), lengkap nama + damage, plus TANGKIS (tahan) dan HINDAR.
+Damage/waktu/jangkauan/tangkis/hindar persis combat sheet.
+SEMUA skill ber-cooldown dan tampil di tombol (menggelap, isian
+refill naik, angka hitung mundur): serangan dasar cooldown-nya
+waktu serangan itu sendiri; skill khusus cooldown tambahan dari
+akhir serangan (Tusuk 2, Tebas Berat 4, Kombo 6, Beruntun 4,
+Uppercut 3, Hantaman Bara 5, Cengkeraman 6, Injakan Api 4,
+Kesagiri 2, Tsuki 2,5, Sapuan Lengan 3, Bantingan 5 detik —
+nilai Muse, belum disetujui kanzo; jurus utama 10 detik resmi
+dari combat sheet; Balasan hanya jendela 0,2 detik setelah hindar
+berhasil; Tebasan Kilat sekali per duel). Cooldown reset tiap
+ronde kecuali Tebasan Kilat. Lawan COM bertarung dengan AI
+sederhana (mendekat, menyerang, kadang tangkis/hindar, jurus saat
+siap). HP berkurang dengan angka damage, K.O./timeout menentukan
+pemenang ronde, layar akhir nama karakter lalu WINNER. Keyboard:
+J/K/L/U/I serangan, H/Shift tangkis, Spasi hindar (lompat W).
+Tombol demo VFX lama dihapus dari arena. Tes baru
+`tests/test_combat.gd`; screenshot `arena-kombat-*.png`.

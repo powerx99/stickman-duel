@@ -10,16 +10,18 @@ extends Control
 ##
 ## Layout (1920x1080 design space, thumb zones):
 ##   bottom-left : ◀ ▶ movement, big holdable circles
-##   bottom-right: LOMPAT (big), JONGKOK (smaller, lower-left of it);
-##                 space above JONGKOK is left free for future attack
-##                 buttons (none invented yet)
-##   top-right   : small VFX demo buttons under the COM HUD plate
-##                 (temporary, until combat)
+##   right       : tombol kombat PER KARAKTER (v0.6) — grid 2x3
+##                 serangan karakter terpilih (nama + damage),
+##                 TANGKIS (tahan) + HINDAR di bawahnya, JONGKOK
+##                 lingkaran, LOMPAT besar kanan bawah. Tiap tombol
+##                 serangan menampilkan cooldown: menggelap, isian
+##                 refill naik, angka hitung mundur detik.
 ##   top-left    : MENU below CEK UPDATE, MUSIK toggle below MENU
 ##                 (phones have no M key; HUD plates own the top row)
 ## Sizes/positions/labels are Muse's choices for kanzo to judge.
 
-signal vfx_requested(which: StringName)
+signal combat_requested(move_id: String)
+signal dodge_requested
 signal music_requested
 signal menu_requested
 
@@ -27,6 +29,10 @@ const MOUSE_INDEX := -999
 const HIT_PAD := 1.18  # forgiving hit area, slightly larger than the drawing
 
 var player: CharacterBody2D
+# Keadaan tombol kombat dari main.gd: move_id -> {left, total,
+# disabled, note}. left>0 = cooldown berjalan (refill + angka).
+var combat_state: Dictionary = {}
+var combat_char := "kaji"
 
 # Each button: id, kind ("hold" sets a player flag, "action" fires a
 # signal on press), shape ("circle" center+radius, "rect"), label.
@@ -39,28 +45,67 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = get_theme_default_font()
+	_rebuild_buttons()
+
+
+## Susun tombol untuk karakter terpilih (serangan berbeda per
+## karakter). Dipanggil main.gd saat masuk arena.
+func set_character(char_id: String, moves: Array) -> void:
+	combat_char = char_id
+	_rebuild_buttons(moves)
+	queue_redraw()
+
+
+func _rebuild_buttons(moves: Array = []) -> void:
 	_buttons = [
 		{"id": "left", "kind": "hold", "shape": "circle",
 			"center": Vector2(185, 875), "radius": 118.0, "label": ""},
 		{"id": "right", "kind": "hold", "shape": "circle",
 			"center": Vector2(455, 875), "radius": 118.0, "label": ""},
 		{"id": "crouch", "kind": "hold", "shape": "circle",
-			"center": Vector2(1455, 905), "radius": 102.0, "label": "JONGKOK"},
+			"center": Vector2(1610, 600), "radius": 90.0,
+			"label": "JONGKOK"},
 		{"id": "jump", "kind": "hold", "shape": "circle",
-			"center": Vector2(1735, 845), "radius": 128.0, "label": "LOMPAT"},
+			"center": Vector2(1745, 850), "radius": 125.0,
+			"label": "LOMPAT"},
 		{"id": "music", "kind": "action", "shape": "rect",
 			"rect": Rect2(48, 388, 170, 64), "label": "MUSIK"},
 		{"id": "menu", "kind": "action", "shape": "rect",
 			"rect": Rect2(48, 308, 170, 64), "label": "MENU"},
-		{"id": "vfx_flash", "kind": "action", "shape": "rect",
-			"rect": Rect2(1160, 158, 160, 76), "label": "FLASH"},
-		{"id": "vfx_impact", "kind": "action", "shape": "rect",
-			"rect": Rect2(1340, 158, 170, 76), "label": "IMPACT"},
-		{"id": "vfx_shock", "kind": "action", "shape": "rect",
-			"rect": Rect2(1530, 158, 160, 76), "label": "SHOCK"},
-		{"id": "vfx_heavy", "kind": "action", "shape": "rect",
-			"rect": Rect2(1710, 158, 160, 76), "label": "HEAVY"},
 	]
+	# Grid serangan 2 kolom x 3 baris di kanan-tengah.
+	for i in range(moves.size()):
+		var m: Dictionary = moves[i]
+		var col := i % 2
+		var row := i / 2
+		_buttons.append({
+			"id": "move:" + String(m["id"]), "kind": "action",
+			"shape": "rect",
+			"rect": Rect2(1075 + col * 220, 430 + row * 105, 205, 90),
+			"label": String(m["label"]),
+			"sub": String(m["dmg_label"]),
+			"jurus": bool(m.get("jurus", false))
+				or bool(m.get("ultimate", false)),
+			"color": m.get("color", Color.WHITE),
+		})
+	_buttons.append({"id": "block", "kind": "hold", "shape": "rect",
+		"rect": Rect2(1075, 745, 205, 95), "label": "TANGKIS",
+		"sub": "tahan"})
+	_buttons.append({"id": "dodge", "kind": "action", "shape": "rect",
+		"rect": Rect2(1295, 745, 205, 95), "label": "HINDAR",
+		"sub": "Spasi"})
+
+
+func button_ids() -> Array:
+	var out := []
+	for b in _buttons:
+		out.append(b.id)
+	return out
+
+
+func move_button_rect(move_id: String) -> Rect2:
+	var b := _button("move:" + move_id)
+	return b.get("rect", Rect2())
 
 
 func is_pressed(id: String) -> bool:
@@ -102,8 +147,10 @@ func _assign(index: int, pos: Vector2) -> void:
 				music_requested.emit()
 			elif id == "menu":
 				menu_requested.emit()
-			else:
-				vfx_requested.emit(StringName(id))
+			elif id == "dodge":
+				dodge_requested.emit()
+			elif id.begins_with("move:"):
+				combat_requested.emit(id.trim_prefix("move:"))
 	_sync_player()
 	queue_redraw()
 
@@ -141,7 +188,10 @@ func _hit(pos: Vector2) -> String:
 				best = b.id
 				best_d = d
 		elif (b.rect as Rect2).grow(10.0).has_point(pos):
-			return b.id
+			var d2: float = pos.distance_to((b.rect as Rect2).get_center())
+			if d2 < best_d:
+				best = b.id
+				best_d = d2
 	return best
 
 
@@ -181,12 +231,55 @@ func _draw_rect_button(b: Dictionary) -> void:
 	var rect: Rect2 = b.rect
 	if pressed:
 		rect = rect.grow(-3.0)
-	var fill := Color(1, 1, 1, 0.30) if pressed else Color(0.05, 0.06, 0.10, 0.42)
-	var ring := Color(1, 1, 1, 0.95) if pressed else Color(1, 1, 1, 0.45)
+	var is_move: bool = String(b.id).begins_with("move:")
+	var state: Dictionary = {}
+	if is_move:
+		state = combat_state.get(String(b.id).trim_prefix("move:"), {})
+	elif b.id == "dodge":
+		state = combat_state.get("dodge", {})
+	var cd_left := float(state.get("left", 0.0))
+	var cd_total := maxf(float(state.get("total", 0.0)), 0.001)
+	var disabled := bool(state.get("disabled", false)) or cd_left > 0.0
+	var accent: Color = b.get("color", Color.WHITE)
+	var fill := Color(1, 1, 1, 0.30) if pressed else Color(0.05, 0.06, 0.10, 0.52)
+	if disabled and not pressed:
+		fill = Color(0.04, 0.04, 0.06, 0.62)
 	draw_rect(rect, fill)
+	if is_move or b.id in ["block", "dodge"]:
+		# Garis aksen warna serangan di atas tombol.
+		var top := accent
+		top.a = 0.35 if disabled else 0.95
+		draw_rect(Rect2(rect.position, Vector2(rect.size.x, 7)), top)
+	if cd_left > 0.0:
+		# Isian refill naik dari bawah selama cooldown.
+		var frac := clampf(1.0 - cd_left / cd_total, 0.0, 1.0)
+		var fill_h := rect.size.y * frac
+		var refill := accent
+		refill.a = 0.34
+		draw_rect(Rect2(Vector2(rect.position.x, rect.end.y - fill_h),
+			Vector2(rect.size.x, fill_h)), refill)
+	var ring := Color(1, 1, 1, 0.95) if pressed else Color(1, 1, 1, 0.45)
+	if bool(b.get("jurus", false)) and not disabled:
+		ring = Color("#ffd23f")
 	draw_rect(rect, ring, false, 4.0)
-	_draw_label(b.label, rect.get_center(), 30,
-		Color(1, 1, 1, 0.98) if pressed else Color(1, 1, 1, 0.75))
+	var ink := Color(1, 1, 1, 0.98) if pressed else Color(1, 1, 1, 0.82)
+	if disabled:
+		ink = Color(1, 1, 1, 0.42)
+	if is_move or b.id in ["block", "dodge"]:
+		var label_len := String(b.label).length()
+		_draw_label(b.label, rect.get_center() + Vector2(0, -13),
+			23 if label_len > 12 else (25 if label_len > 10 else 30), ink)
+		var sub := String(b.get("sub", ""))
+		if cd_left > 0.0:
+			sub = "%.1f dtk" % cd_left
+		elif String(state.get("note", "")) != "":
+			sub = String(state["note"])
+		if sub != "":
+			_draw_label(sub, rect.get_center() + Vector2(0, 24), 26,
+				Color("#ffd23f") if cd_left > 0.0 else
+				Color(1, 1, 1, 0.62))
+	else:
+		_draw_label(b.label, rect.get_center(), 30, ink)
 
 
 func _draw_label(text: String, center: Vector2, size: int, ink: Color) -> void:

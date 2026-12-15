@@ -66,6 +66,16 @@ var character_id := "kaji"
 var idle_only := false
 var standalone_facing := 1
 var _time := 0.0
+# Pose kombat prosedural (v0.6) di atas pose mocap: main.gd mengisi
+# combat_pose + combat_pose_t (0..1 selama serangan), blocking,
+# dodging, hitstun, ko_amount (0..1 jatuh), sheathed (Yui ultimate).
+var combat_pose := ""
+var combat_pose_t := 0.0
+var blocking := false
+var dodging := false
+var hitstun := false
+var ko_amount := 0.0
+var sheathed := false
 
 
 func set_character(id: String) -> void:
@@ -215,8 +225,161 @@ func _compute_pose() -> Dictionary:
 		pose = _lerp_pose(pose, p, w)
 		near = _lerp_near(near, _near_of(p), w)
 	_near_t = near
+	_apply_combat_pose(pose)
 	return pose
 
+
+
+## Pose kombat prosedural: lengan (dan kaki untuk injakan) digerakkan
+## dari pose mocap ke pose aba-aba lalu pose pukul lalu kembali.
+## Offset dalam px lokal dari bahu, x mengikuti arah hadap.
+func _apply_combat_pose(pose: Dictionary) -> void:
+	var f := float(_facing())
+	if ko_amount > 0.0:
+		var ang := -f * 1.38 * clampf(ko_amount, 0.0, 1.0)
+		for key in pose:
+			if not key.begins_with("_t_"):
+				pose[key] = (pose[key] as Vector2).rotated(ang) \
+					+ Vector2(0, -6.0 * ko_amount)
+		return
+	if blocking:
+		_set_arm(pose, "near", Vector2(f * 96.0, -64.0))
+		_set_arm(pose, "far", Vector2(f * 84.0, -138.0))
+		pose["neck"] = (pose["neck"] as Vector2) + Vector2(f * 10.0, 4.0)
+		pose["head"] = (pose["head"] as Vector2) + Vector2(f * 10.0, 6.0)
+		return
+	if dodging:
+		_lean(pose, -f * 52.0)
+		_set_arm(pose, "near", Vector2(-f * 70.0, -30.0))
+		_set_arm(pose, "far", Vector2(f * 60.0, -120.0))
+		return
+	if hitstun:
+		_lean(pose, -f * 44.0)
+		_set_arm(pose, "near", Vector2(-f * 96.0, -190.0))
+		_set_arm(pose, "far", Vector2(-f * 60.0, -40.0))
+		return
+	if combat_pose == "":
+		return
+	var t := clampf(combat_pose_t, 0.0, 1.0)
+	# Titik kunci aba-aba -> pukul untuk tangan dekat (offset bahu).
+	var wind := Vector2(-60.0, -90.0)
+	var strike := Vector2(205.0, -80.0)
+	var both := false
+	match combat_pose:
+		"slash":
+			wind = Vector2(-72.0, -196.0); strike = Vector2(214.0, -36.0)
+		"heavy_slash":
+			wind = Vector2(-92.0, -238.0); strike = Vector2(224.0, 66.0)
+		"thrust", "katana_thrust":
+			wind = Vector2(-64.0, -88.0); strike = Vector2(256.0, -96.0)
+		"punch", "fire_punch", "heavy_punch":
+			wind = Vector2(-54.0, -66.0); strike = Vector2(196.0, -96.0)
+		"uppercut":
+			wind = Vector2(-44.0, 46.0); strike = Vector2(152.0, -214.0)
+		"smash", "slam":
+			wind = Vector2(-70.0, -248.0); strike = Vector2(186.0, 58.0)
+			both = true
+		"grab":
+			wind = Vector2(-40.0, -60.0); strike = Vector2(238.0, -84.0)
+			both = true
+		"sweep":
+			wind = Vector2(-120.0, -120.0); strike = Vector2(238.0, -24.0)
+			both = true
+		"ground_slam":
+			wind = Vector2(-66.0, -252.0); strike = Vector2(158.0, 128.0)
+			both = true
+		"katana_down":
+			wind = Vector2(-62.0, -246.0); strike = Vector2(204.0, 74.0)
+		"katana_diag":
+			wind = Vector2(-96.0, -164.0); strike = Vector2(234.0, 12.0)
+		"nukitsuke":
+			wind = Vector2(-128.0, 34.0); strike = Vector2(264.0, -62.0)
+		"ultimate":
+			wind = Vector2(-118.0, 40.0); strike = Vector2(268.0, -30.0)
+		"breath":
+			# Kepala menengadah lalu menyembur ke depan, tangan ke belakang.
+			var back := sin(clampf(t / 0.45, 0.0, 1.0) * PI * 0.5)
+			var fwd := clampf((t - 0.42) / 0.18, 0.0, 1.0) \
+				* (1.0 - clampf((t - 0.82) / 0.18, 0.0, 1.0))
+			pose["head"] = (pose["head"] as Vector2) \
+				+ Vector2(f * (-38.0 * back + 52.0 * fwd),
+					-26.0 * back + 18.0 * fwd)
+			pose["neck"] = (pose["neck"] as Vector2) \
+				+ Vector2(f * (-16.0 * back + 26.0 * fwd), 0.0)
+			_set_arm(pose, "near", Vector2(-f * 96.0, 30.0))
+			_set_arm(pose, "far", Vector2(-f * 82.0, -70.0))
+			return
+		"stomp":
+			var lift := sin(clampf(t / 0.55, 0.0, 1.0) * PI)
+			pose["knee_near"] = (pose["knee_near"] as Vector2) \
+				+ Vector2(f * 66.0 * lift, -104.0 * lift)
+			pose["ankle_near"] = (pose["ankle_near"] as Vector2) \
+				+ Vector2(f * 92.0 * lift, -150.0 * lift)
+			pose["toe_near"] = (pose["toe_near"] as Vector2) \
+				+ Vector2(f * 92.0 * lift, -150.0 * lift)
+			_set_arm(pose, "near", Vector2(-f * 88.0, -150.0))
+			_set_arm(pose, "far", Vector2(f * 70.0, -60.0))
+			return
+		"flurry":
+			# Pukulan bergantian cepat kanan-kiri.
+			var ph := t * 5.0
+			var near_out := 0.5 + 0.5 * sin(ph * TAU)
+			_set_arm(pose, "near", Vector2(f * lerpf(-40.0, 198.0,
+				near_out), -96.0))
+			_set_arm(pose, "far", Vector2(f * lerpf(198.0, -40.0,
+				near_out), -80.0))
+			_lean(pose, f * 18.0)
+			return
+	# Ultimate: aba-aba panjang tersarung, tebasan di akhir.
+	var strike_at := 0.80 if combat_pose == "ultimate" else 0.55
+	var hand := _keyframe_hand(pose, "near", wind, strike, t, strike_at)
+	_set_arm(pose, "near", hand)
+	if both:
+		var hand_far := _keyframe_hand(pose, "far",
+			wind + Vector2(-16.0, 26.0), strike + Vector2(-22.0, 30.0),
+			t, strike_at)
+		_set_arm(pose, "far", hand_far)
+	else:
+		# Tangan jauh menjaga keseimbangan di belakang.
+		_set_arm(pose, "far", Vector2(-f * 66.0, -52.0))
+	_lean(pose, f * lerpf(-12.0, 26.0,
+		clampf(t / strike_at, 0.0, 1.0)) * sin(t * PI))
+
+
+func _keyframe_hand(pose: Dictionary, side: String, wind: Vector2,
+		strike: Vector2, t: float, strike_at: float) -> Vector2:
+	var f := float(_facing())
+	var shoulder: Vector2 = pose["shoulder"]
+	var rest: Vector2 = pose["hand_" + side] - shoulder
+	var w := Vector2(f * wind.x, wind.y)
+	var s := Vector2(f * strike.x, strike.y)
+	if t < strike_at - 0.16:
+		var u := smoothstep(0.0, 1.0, t / maxf(strike_at - 0.16, 0.01))
+		return rest.lerp(w, u)
+	if t < strike_at + 0.10:
+		var u := smoothstep(0.0, 1.0,
+			(t - (strike_at - 0.16)) / 0.26)
+		return w.lerp(s, u)
+	var u := smoothstep(0.0, 1.0,
+		(t - (strike_at + 0.10)) / maxf(1.0 - strike_at - 0.10, 0.01))
+	return s.lerp(rest, u)
+
+
+## Pasang lengan: tangan di offset dari bahu, siku di tengah
+## dengan tekukan ke bawah-belakang supaya anatomi masuk akal.
+func _set_arm(pose: Dictionary, side: String, hand_off: Vector2) -> void:
+	var shoulder: Vector2 = pose["shoulder"]
+	var hand := shoulder + hand_off
+	var elbow := shoulder.lerp(hand, 0.52) \
+		+ Vector2(-float(_facing()) * 14.0, 34.0)
+	pose["hand_" + side] = hand
+	pose["elbow_" + side] = elbow
+
+
+func _lean(pose: Dictionary, dx: float) -> void:
+	pose["neck"] = (pose["neck"] as Vector2) + Vector2(dx, 0.0)
+	pose["head"] = (pose["head"] as Vector2) + Vector2(dx * 1.25, 0.0)
+	pose["shoulder"] = pose["neck"]
 
 func _lerp_pose(a: Dictionary, b: Dictionary, w: float) -> Dictionary:
 	var out := {}
@@ -333,6 +496,8 @@ func _draw() -> void:
 		_tint(near_col) if character_id == "yui" else arm_near_col)
 	if character_id == "yui":
 		_draw_yui_katana(j)
+	if character_id == "kaji":
+		_draw_kaji_sword(j)
 
 
 func _draw_head_features(j: Dictionary, d: Dictionary) -> void:
@@ -407,7 +572,27 @@ func _draw_yui_katana(j: Dictionary) -> void:
 	# oranye pixel; gagang navy + tsuba emas. Mengikuti tangan mocap.
 	var hand: Vector2 = j["hand_near"]
 	var f := float(_facing())
+	if sheathed:
+		# Katana tersarung di pinggang selama aba-aba Tebasan Kilat.
+		var hip: Vector2 = j["hip"]
+		var sdir := Vector2(f * 0.94, 0.18).normalized()
+		draw_line(hip - sdir * 120.0, hip + sdir * 96.0,
+			_tint(Color("#232946")), 15.0, true)
+		draw_circle(hip + sdir * 100.0, 12.0, _tint(Color("#c9973f")))
+		draw_line(hip + sdir * 104.0, hip + sdir * 138.0,
+			_tint(Color("#17120f")), 12.0, true)
+		return
 	var dir := Vector2(f * 0.82, -0.57).normalized()
+	if combat_pose in ["katana_down", "katana_diag", "nukitsuke",
+			"ultimate"]:
+		var ang := lerpf(-2.2, 0.6, smoothstep(0.0, 1.0,
+			clampf((combat_pose_t - 0.30) / 0.35, 0.0, 1.0)))
+		if combat_pose == "ultimate":
+			ang = lerpf(-2.2, 0.6, smoothstep(0.0, 1.0,
+				clampf((combat_pose_t - 0.72) / 0.16, 0.0, 1.0)))
+		dir = Vector2(cos(ang) * f, sin(ang))
+	elif combat_pose == "katana_thrust":
+		dir = Vector2(f, -0.05).normalized()
 	var tip := hand + dir * 235.0
 	for i in range(9):
 		var p := hand + dir * (34.0 + i * 24.0)
@@ -421,6 +606,27 @@ func _draw_yui_katana(j: Dictionary) -> void:
 	draw_line(hand + dir * 24.0, tip, _tint(Color("#dfe8f2")), 9.0, true)
 	draw_line(hand + dir * 24.0, tip, Color(1.0, 0.72, 0.20, 0.8), 3.5, true)
 
+
+
+func _draw_kaji_sword(j: Dictionary) -> void:
+	# Pedang polos Kaji di tangan dekat; sudut mengikuti pose kombat
+	# (aba-aba ke atas-belakang, tebasan menyapu ke depan-bawah).
+	var hand: Vector2 = j["hand_near"]
+	var f := float(_facing())
+	var ang := -0.72  # siaga diagonal ke depan-atas
+	if combat_pose in ["slash", "heavy_slash"]:
+		ang = lerpf(-2.15, 0.55, smoothstep(0.0, 1.0,
+			clampf((combat_pose_t - 0.30) / 0.35, 0.0, 1.0)))
+	elif combat_pose == "thrust":
+		ang = -0.06
+	var dir := Vector2(cos(ang) * f, sin(ang))
+	var tip := hand + dir * 218.0
+	draw_line(hand - dir * 30.0, hand + dir * 14.0,
+		_tint(Color("#4a3220")), 12.0, true)
+	draw_circle(hand + dir * 16.0, 11.0, _tint(Color("#c9973f")))
+	draw_line(hand + dir * 22.0, tip, _tint(Color("#dfe8f2")), 9.0, true)
+	draw_line(hand + dir * 22.0, tip, Color(0.50, 0.85, 1.0, 0.75),
+		3.5, true)
 
 func _draw_zeno_aura(j: Dictionary) -> void:
 	# Api hitam pixel: kotak-kotak naik di sekitar badan/kepala/kaki,

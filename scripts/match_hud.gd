@@ -1,9 +1,9 @@
 extends Control
-## HUD pertandingan (v0.5): nama P1 (biru) dan COM (merah), bar HP
-## penuh dengan angka HP di dalam bar (aturan kanzo), timer ronde di
-## tengah, indikator RONDE n/N + pip. Banner WAKTU HABIS antar ronde
-## dan panel PERTANDINGAN SELESAI (MAIN LAGI / KEMBALI KE MENU).
-## Belum ada combat: HP tidak berkurang, lawan hanya berdiri idle.
+## HUD pertandingan (v0.6): nama P1 (biru) dan COM (merah), bar HP
+## sama panjang dengan angka HP di dalam bar (aturan kanzo), timer
+## ronde di tengah, indikator RONDE n/N + pip kemenangan. Banner
+## K.O./WAKTU HABIS antar ronde dan layar pemenang: nama karakter
+## lalu WINNER (aturan kanzo), MAIN LAGI / KEMBALI KE MENU.
 
 signal rematch_requested
 signal menu_requested
@@ -25,6 +25,14 @@ var round_count := 3
 var time_left := 60.0
 var phase := "fight"  # fight, round_end, match_end
 var end_sel := 0      # 0 MAIN LAGI, 1 KEMBALI KE MENU
+var p1_hp := 1000
+var com_hp := 900
+var p1_wins := 0
+var com_wins := 0
+var banner_big := "WAKTU HABIS"
+var banner_small := ""
+var winner_id := ""   # "" = seri
+var score_text := ""
 
 var _font: Font
 var _blink := 0.0
@@ -97,18 +105,21 @@ func _draw() -> void:
 	_label(timer_text(), Vector2(960, 74), 58, tcol)
 	_label("RONDE %d/%d" % [current_round, round_count],
 		Vector2(960, 122), 30, GOLD)
-	# Pip ronde: yang sudah lewat emas, yang sekarang berkedip.
-	for i in range(round_count):
-		var cx := 960.0 + (float(i) - float(round_count - 1) / 2.0) * 44.0
-		var col := Color(1, 1, 1, 0.22)
-		if i < current_round - 1:
-			col = GOLD
-		elif i == current_round - 1:
-			col = GOLD if int(_blink / 0.3) % 2 == 0 else Color(1, 1, 1, 0.5)
-		draw_circle(Vector2(cx, 172), 11, col)
-		draw_arc(Vector2(cx, 172), 11, 0, TAU, 24, Color(0, 0, 0, 0.55), 3, true)
+	# Pip kemenangan: kiri biru (P1), kanan merah (COM).
+	var need := round_count / 2 + 1
+	for i in range(need):
+		var lx := 960.0 - 70.0 - float(need - 1 - i) * 40.0
+		var rx := 960.0 + 70.0 + float(i) * 40.0
+		draw_circle(Vector2(lx, 172), 11,
+			BLUE_LIGHT if i < p1_wins else Color(1, 1, 1, 0.20))
+		draw_arc(Vector2(lx, 172), 11, 0, TAU, 24,
+			Color(0, 0, 0, 0.55), 3, true)
+		draw_circle(Vector2(rx, 172), 11,
+			RED_LIGHT if i < com_wins else Color(1, 1, 1, 0.20))
+		draw_arc(Vector2(rx, 172), 11, 0, TAU, 24,
+			Color(0, 0, 0, 0.55), 3, true)
 	if phase == "round_end":
-		_banner("WAKTU HABIS", "Ronde berikutnya...")
+		_banner(banner_big, banner_small)
 	elif phase == "match_end":
 		_draw_match_end()
 
@@ -126,14 +137,24 @@ func _draw_side(left: bool) -> void:
 	draw_rect(plate, Color("#4a5063"), false, 3)
 	_label("P1" if left else "COM", Vector2(x - 178, 62), 30, side_light)
 	_label(String(d["name"]), Vector2(x + 26, 66), 46, Color.WHITE)
-	# Bar HP penuh, angka HP di dalam bar.
+	# Bar HP sama panjang untuk semua, angka HP di dalam bar.
+	# Isian menyusut ke arah tengah layar (P1 dari kanan, COM dari kiri).
 	var bar := Rect2(x - 200, 92, 400, 34)
 	draw_rect(bar, Color(0, 0, 0, 0.65))
-	var fill := Rect2(bar.position + Vector2(3, 3),
-		Vector2(bar.size.x - 6, bar.size.y - 6))
-	draw_rect(fill, side_col)
-	draw_rect(Rect2(fill.position, Vector2(fill.size.x, 9)), side_light)
-	_label(str(int(d["hp"])), bar.get_center() + Vector2(0, -2), 22, Color.WHITE)
+	var hp := p1_hp if left else com_hp
+	var frac := clampf(float(hp) / float(maxi(int(d["hp"]), 1)), 0.0, 1.0)
+	var inner_w := bar.size.x - 6
+	var fill_w := inner_w * frac
+	var fill_x := bar.position.x + 3 if left else \
+		bar.position.x + 3 + (inner_w - fill_w)
+	var fill := Rect2(fill_x, bar.position.y + 3, fill_w, bar.size.y - 6)
+	if fill_w > 0.5:
+		draw_rect(fill, side_col)
+		draw_rect(Rect2(fill.position, Vector2(fill.size.x, 9)),
+			side_light)
+	draw_rect(bar, Color("#4a5063"), false, 2)
+	_label(str(maxi(hp, 0)), bar.get_center() + Vector2(0, -2), 22,
+		Color.WHITE)
 
 
 func _banner(big: String, small: String) -> void:
@@ -150,13 +171,18 @@ func _draw_match_end() -> void:
 	draw_rect(panel, PANEL_BG)
 	draw_rect(panel, Color("#4a5063"), false, 4)
 	draw_rect(Rect2(panel.position, Vector2(panel.size.x, 8)), GOLD)
-	_label("PERTANDINGAN SELESAI", Vector2(960, 410), 64, GOLD)
-	_label("%s  VS  %s" % [Characters.display_name(p1_id),
-		Characters.display_name(com_id)], Vector2(960, 492), 44, Color.WHITE)
-	_label("%s  •  %d ronde selesai" % [stage_name, round_count],
-		Vector2(960, 556), 34, GREY_TEXT)
-	_label("Combat belum masuk: lawan masih berdiri saja.",
-		Vector2(960, 616), 30, Color(1, 1, 1, 0.7))
+	if winner_id != "":
+		# Aturan kanzo: nama karakter dulu, lalu WINNER.
+		_label(Characters.display_name(winner_id), Vector2(960, 408),
+			84, Color.WHITE)
+		_label("WINNER", Vector2(960, 492), 64, GOLD)
+	else:
+		_label("SERI", Vector2(960, 440), 84, Color.WHITE)
+		_label("Tidak ada pemenang", Vector2(960, 512), 36, GREY_TEXT)
+	_label("%s  VS  %s   •   %s" % [Characters.display_name(p1_id),
+		Characters.display_name(com_id), score_text],
+		Vector2(960, 566), 36, Color(1, 1, 1, 0.88))
+	_label(stage_name, Vector2(960, 616), 30, GREY_TEXT)
 	_draw_end_button(0, "MAIN LAGI")
 	_draw_end_button(1, "KEMBALI KE MENU")
 
