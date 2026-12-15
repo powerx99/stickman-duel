@@ -25,8 +25,8 @@ const DATA := {
 	},
 	"zeton": {
 		"name": "ZETON", "hp": 1100, "gaya": "OTOT", "senjata": "TINJU",
-		"near": Color("#35a2ff"), "far": Color("#1f639e"),
-		"head_fill": Color(0.04, 0.07, 0.12), "accent": Color("#35a2ff"),
+		"near": Color("#35a2ff"), "far": Color("#1f6fb8"),
+		"head_fill": Color("#35a2ff"), "accent": Color("#35a2ff"),
 	},
 	"acak": {
 		"name": "ACAK", "hp": 0, "gaya": "?", "senjata": "?",
@@ -35,7 +35,7 @@ const DATA := {
 	},
 	"zeno": {
 		"name": "ZENO", "hp": 1200, "gaya": "GELAP", "senjata": "API HITAM",
-		"near": Color("#15151c"), "far": Color("#0d0d12"),
+		"near": Color("#08080b"), "far": Color("#0d0d12"),
 		"head_fill": Color("#08080b"), "accent": Color("#ff3b30"),
 	},
 	"yui": {

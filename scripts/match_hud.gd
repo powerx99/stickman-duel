@@ -9,6 +9,7 @@ signal rematch_requested
 signal menu_requested
 
 const Characters := preload("res://scripts/characters.gd")
+const Portraits := preload("res://scripts/portraits.gd")
 const GOLD := Color("#ffd23f")
 const BLUE := Color("#2a6fd0")
 const BLUE_LIGHT := Color("#7fd8ff")
@@ -135,11 +136,19 @@ func _draw_side(left: bool) -> void:
 	draw_rect(plate, PANEL_BG)
 	draw_rect(Rect2(plate.position, Vector2(plate.size.x, 8)), side_light)
 	draw_rect(plate, Color("#4a5063"), false, 3)
-	_label("P1" if left else "COM", Vector2(x - 178, 62), 30, side_light)
-	_label(String(d["name"]), Vector2(x + 26, 66), 46, Color.WHITE)
+	# Potret pixel resmi di tepi luar plat (v0.7); COM dicerminkan.
+	var prect := Rect2(x - 218, 38, 92, 92) if left \
+		else Rect2(x + 126, 38, 92, 92)
+	Portraits.draw_portrait(self, id, prect, not left)
+	draw_rect(prect, Color(0, 0, 0, 0.45), false, 3)
+	var name_x := x + 52.0 if left else x - 52.0
+	_label("P1" if left else "COM", Vector2(name_x - 118.0, 62), 28,
+		side_light)
+	_label(String(d["name"]), Vector2(name_x + 30.0, 66), 46, Color.WHITE)
 	# Bar HP sama panjang untuk semua, angka HP di dalam bar.
 	# Isian menyusut ke arah tengah layar (P1 dari kanan, COM dari kiri).
-	var bar := Rect2(x - 200, 92, 400, 34)
+	var bar := Rect2(x - 108, 92, 320, 34) if left \
+		else Rect2(x - 212, 92, 320, 34)
 	draw_rect(bar, Color(0, 0, 0, 0.65))
 	var hp := p1_hp if left else com_hp
 	var frac := clampf(float(hp) / float(maxi(int(d["hp"]), 1)), 0.0, 1.0)

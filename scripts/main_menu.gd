@@ -28,6 +28,7 @@ signal stage_preview(stage_id: String)
 const UpdateChecker := preload("res://scripts/update_checker.gd")
 const Characters := preload("res://scripts/characters.gd")
 const StageArt := preload("res://scripts/stage_art.gd")
+const Portraits := preload("res://scripts/portraits.gd")
 
 const ITEMS := ["START", "VS ONLINE", "SETTING", "ABOUT"]
 const TIME_OPTIONS := [30, 60, 90]
@@ -811,22 +812,11 @@ func _draw_char_slot(i: int) -> void:
 	if id == "acak":
 		_draw_label("?", rect.get_center() + Vector2(0, -16), 84, GOLD)
 	else:
-		# Kepala mini berwarna karakter sebagai ikon slot.
-		draw_circle(rect.get_center() + Vector2(0, -26), 30,
-			d["head_fill"])
-		draw_arc(rect.get_center() + Vector2(0, -26), 30, 0, TAU, 36,
-			d["near"], 8, true)
-		if id == "zeno":
-			draw_circle(rect.get_center() + Vector2(-10, -28), 5,
-				Color("#ff3b30"))
-			draw_circle(rect.get_center() + Vector2(10, -28), 5,
-				Color("#ff3b30"))
-		elif id == "zeton":
-			draw_arc(rect.get_center() + Vector2(0, -34), 28,
-				PI * 1.05, PI * 1.95, 20, Color("#17120f"), 13, true)
-		elif id == "yui":
-			draw_arc(rect.get_center() + Vector2(0, -34), 29,
-				PI * 0.95, PI * 2.05, 20, Color("#2a1d24"), 15, true)
+		# Potret pixel resmi 20x20 (v0.7), sama dengan promosi.
+		var prect := Rect2(rect.get_center() + Vector2(-42, -62),
+			Vector2(84, 84))
+		Portraits.draw_portrait(self, id, prect)
+		draw_rect(prect, Color(0, 0, 0, 0.45), false, 3)
 	_draw_label(String(d["name"]),
 		rect.get_center() + Vector2(0, 40), 34,
 		Color.WHITE if selected else GREY_TEXT)

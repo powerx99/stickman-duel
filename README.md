@@ -231,7 +231,8 @@ dialog sebelum duel.
   Manifest di akar proyek: `{"version", "version_code", "apk_url",
   "notes"}` — URL manifest dan `apk_url` menunjuk langsung ke file
   mentah (JSON/APK), bukan halaman web.
-- Versi sekarang **0.6 / versionCode 6** (v0.5/code 5 menu
+- Versi sekarang **0.7 / versionCode 7** (v0.6/code 6 tombol kombat;
+v0.5/code 5 menu
 dioptimalkan: pilih petarung/latar/atur waktu+ronde; v0.4/code 4
 menu utama;
   v0.3/code 3 update lewat
@@ -338,3 +339,28 @@ pemenang ronde, layar akhir nama karakter lalu WINNER. Keyboard:
 J/K/L/U/I serangan, H/Shift tangkis, Spasi hindar (lompat W).
 Tombol demo VFX lama dihapus dari arena. Tes baru
 `tests/test_combat.gd`; screenshot `arena-kombat-*.png`.
+
+## Desain karakter = promosi (2026-12-15, v0.7)
+
+kanzo: "Samakan desain karakter game dengan video promosi".
+Desain kelima petarung di game sekarang mengikuti desain resmi
+video promosi (sheet karakter + sumber Remotion): Kaji putih
+polos dengan pedang polos biru muda (satu garis + palang, item
+sheet); Udin merah-oranye polos bertinju; Zeno hitam dengan rim
+crimson, mata pixel merah, dan aura api hitam pixel TEBAL
+memeluk badan (inti #050507, tepi #4a1830, bara #b02a33);
+Yui samurai baju PIXEL resmi — kimono teal #17635f bertepi
+bertangga grid 10 px, kerah krem, lengan lebar menjuntai, obi
+plum #7a3b5e + pita belakang, hakama indigo #2c3a63, sandal
+tali pink, kuncir panjang + ikat pink + pin emas, wajah
+mata/bulu mata/mulut/blush, sarung katana di pinggang, katana
+panjang dipegang DUA tangan dengan aura oranye pixel
+(#ffd166/#ffb03a/#ff7a1a, halo #f26419); Zeton biru polos
+#35a2ff (sisi jauh #1f6fb8) dengan lengan otot sangat besar +
+garis otot #14507f, kepala biru solid, poni hitam kecil, sikap
+siaga lengan menekuk. Slot pilih petarung dan HUD arena memakai
+potret pixel resmi 20x20 (`scripts/portraits.gd`, data persis
+Remotion; potret COM dicerminkan). Angka kombat, cooldown,
+tombol, alur menu, musik, dan cek update tidak berubah. Tes
+baru `tests/test_design.gd`; screenshot `desain-*.png` +
+`desain-perbandingan-promosi.png`.
