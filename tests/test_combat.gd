@@ -41,7 +41,12 @@ func _ready() -> void:
 		not main.start_attack("p1", "tebas")
 		and main.cooldown_left("p1", "tebas") > 0.3,
 		"cd=%.2f" % main.cooldown_left("p1", "tebas"))
-	await _sec(0.65)
+	await _sec(0.30)
+	_check("tebas fx arc + popup damage",
+		"arc" in main.combat_fx.fx_kinds()
+		and "dmg" in main.combat_fx.fx_kinds(),
+		"kinds=%s" % str(main.combat_fx.fx_kinds()))
+	await _sec(0.35)
 	_check("tebas damage 50", main.hp["com"] == 850,
 		"hp=%d" % main.hp["com"])
 	_check("basic cooldown done after attack time",
@@ -68,7 +73,12 @@ func _ready() -> void:
 	_setup("kaji", "udin")
 	_place(950.0)
 	main.start_attack("p1", "tebas")
-	await _sec(0.65)
+	await _sec(0.30)
+	_check("whiff trail only, no popup",
+		"arc" in main.combat_fx.fx_kinds()
+		and "dmg" not in main.combat_fx.fx_kinds(),
+		"kinds=%s" % str(main.combat_fx.fx_kinds()))
+	await _sec(0.35)
 	_check("whiff no damage", main.hp["com"] == 900,
 		"hp=%d" % main.hp["com"])
 
@@ -76,7 +86,10 @@ func _ready() -> void:
 	_setup("kaji", "udin")
 	main._ai["block_until"] = main._fight_time + 5.0
 	main.start_attack("p1", "tebas")
-	await _sec(0.65)
+	await _sec(0.30)
+	_check("block shield fx", "shield" in main.combat_fx.fx_kinds(),
+		"kinds=%s" % str(main.combat_fx.fx_kinds()))
+	await _sec(0.35)
 	_check("block reduction exact 50->30", main.hp["com"] == 870,
 		"hp=%d" % main.hp["com"])
 
@@ -86,6 +99,8 @@ func _ready() -> void:
 	_check("balasan locked before dodge",
 		not main.start_attack("p1", "balasan"), "")
 	_check("dodge starts", main.start_dodge("p1"), "")
+	_check("dodge ghost fx", "ghost" in main.combat_fx.fx_kinds(),
+		"kinds=%s" % str(main.combat_fx.fx_kinds()))
 	main.start_attack("com", "tebas")
 	await _sec(0.38)
 	_check("dodge invulnerable", main.hp["p1"] == 900,
@@ -100,7 +115,15 @@ func _ready() -> void:
 	_setup("zeno", "kaji")
 	_place(600.0)
 	_check("semburan starts", main.start_attack("p1", "semburan_api"), "")
-	await _sec(2.75)
+	_check("semburan charge fx",
+		"charge" in main.combat_fx.fx_kinds(),
+		"kinds=%s" % str(main.combat_fx.fx_kinds()))
+	await _sec(1.30)
+	_check("semburan breath + flames fx",
+		"breath" in main.combat_fx.fx_kinds()
+		and "flames" in main.combat_fx.fx_kinds(),
+		"kinds=%s" % str(main.combat_fx.fx_kinds()))
+	await _sec(1.55)
 	_check("semburan damage 300", main.hp["com"] == 700,
 		"hp=%d" % main.hp["com"])
 	_check("jurus cooldown 10s blocks reuse",
@@ -145,7 +168,11 @@ func _ready() -> void:
 	_place(500.0)
 	_check("ultimate starts", main.start_attack("p1", "tebasan_kilat"),
 		"")
-	await _sec(4.85)
+	await _sec(3.20)
+	_check("ultimate flicker ghost fx",
+		"ghost" in main.combat_fx.fx_kinds(),
+		"kinds=%s" % str(main.combat_fx.fx_kinds()))
+	await _sec(1.75)
 	_check("ultimate damage 300 + behind enemy",
 		main.hp["com"] == 700
 		and main.player.position.x > main.opponent.position.x,

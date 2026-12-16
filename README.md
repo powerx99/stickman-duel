@@ -143,8 +143,9 @@ Di arena:
   sheet (damage/waktu/jangkauan/tangkis/hindar) + cooldown semua
   skill (dasar = waktu serangan; khusus tambahan dari akhir
   serangan, nilai Muse kecuali jurus 10 detik resmi)
-- `scripts/combat_fx.gd` — angka damage, lengkung tebasan,
-  gelombang tanah, semburan api, perisai tangkis
+- `scripts/combat_fx.gd` — efek kombat gaya promosi (v0.9):
+  jejak bilah, popup damage, pixel burst, ghost afterimage,
+  api hitam, gelombang/retakan tanah, charge jurus, flash layar
 - `audio/combat/` — suara ayunan/pukulan/tangkis/K.O. dari proyek
   SFX stickman, volume mengikuti SETTING
 - `scripts/match_hud.gd` — HUD pertandingan: nama P1/COM, bar HP
@@ -386,3 +387,35 @@ persis StickmanZetonV3, sikap siaga flex. Sikap siaga tiap
 karakter = pose sumber promosinya. Katana Yui tidak lagi
 menjulur keluar panel pilih petarung (panel di-clip). Angka
 kombat, cooldown, alur menu, dan musik tidak berubah.
+
+## Efek kombat = promosi per karakter (2026-12-15, v0.9)
+
+kanzo: "Perbaharui kombat in game, biar sama efeknya dengan
+video promosi perkarakter". Efek tiap jurus sekarang mengikuti
+video promosi karakternya (`scripts/combat_fx.gd` ditulis ulang,
+hook per jurus di `scripts/main.gd`): Kaji jejak tebasan biru
+muda transparan seperti trail pedang promosi, tusukan streak +
+kilau ujung, tebas berat busur besar + debu/cincin tanah, kombo
+tiga busur bergantian; Udin streak + afterimage kepalan,
+beruntun burst cepat, uppercut busur naik oranye, balasan dash
+ghost + cincin hijau; Zeno burst bara api hitam tiap pukulan,
+hantaman bara ledakan + retakan, cengkeraman streak cakar +
+api memeluk target 3 tick, injakan api gelombang api pixel di
+lantai, semburan api charge aura aba-aba + kerucut api hitam-
+merah-oranye + bara pemulihan, pasif api membakar target dengan
+label TERBAKAR!; Yui busur pixel oranye (kirioroshi vertikal,
+kesagiri lebar, tsuki streak), nukitsuke ghost dash + garis
+tebasan terang tunggal, tebasan kilat ghost flicker + label
+KLIK + garis tebasan emas raksasa; Zeton cincin shockwave tinju,
+sapuan busur udara biru lebar, bantingan retakan/kawah + batu,
+hantaman tanah gelombang debu/batu/retakan berjalan. Rasa
+promosi bersama: popup damage "-angka" membesar lalu naik,
+hitstop mikro + shake + flash layar diskalakan damage (jam
+kombat/cooldown berhenti bersama, tidak desync), percikan
+tangkis, ghost hindar, debu mendarat/dorong, ledakan K.O. +
+jatuh melambat di awal. Whiff hanya jejak, tanpa efek kena.
+Efek dibatasi (maks 96, burst maks 34 kotak) demi frame rate HP.
+Angka damage/waktu/cooldown/tangkis/hindar/pasif, desain
+karakter v0.8, alur menu, dan musik tidak berubah. Tes efek
+ditambah di `tests/test_combat.gd` + `tests/test_vfx.gd`;
+screenshot momen efek `efek-*.png` via `tools/capture_efek.gd`.

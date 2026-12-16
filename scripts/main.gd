@@ -60,6 +60,8 @@ var _stage: Node2D
 var _bounds: StaticBody2D
 var _hint_layer: CanvasLayer
 var _shake := 0.0  # current camera-shake amplitude in px, decays fast
+var _hitstop_left := 0.0  # micro-freeze kombat pukulan berat (v0.9)
+var _p1_airborne := false  # untuk debu mendarat
 var combat_fx: Node2D  # scripts/combat_fx.gd
 var _sfx_pool: Array[AudioStreamPlayer] = []
 # --- Keadaan kombat v0.6 (sisi "p1" dan "com") ---
@@ -152,7 +154,13 @@ func _physics_process(delta: float) -> void:
 	if screen_state != "arena":
 		return
 	if match_phase == "fight":
+		if _hitstop_left > 0.0:
+			# Hitstop sangat singkat: jam kombat/cooldown berhenti
+			# bersama, jadi tidak ada yang desync.
+			_hitstop_left -= delta
+			return
 		_fight_time += delta
+		_update_landing_dust()
 		_update_combat(delta)
 		if match_phase == "fight":  # bisa berubah jadi K.O. di atas
 			time_left = maxf(0.0, time_left - delta)
@@ -499,6 +507,8 @@ func _reset_round() -> void:
 	_burn = {"p1": {"until": 0.0, "next": 0.0},
 		"com": {"until": 0.0, "next": 0.0}}
 	_ko_side = ""
+	_hitstop_left = 0.0
+	_p1_airborne = false
 	_ai = {"think": 0.8, "move_dir": 0.0, "block_until": 0.0,
 		"react_at": -1.0, "react": ""}
 	player.combat_lock = false
@@ -777,9 +787,14 @@ func start_attack(side: String, move_id: String) -> bool:
 		player.combat_lock = true
 		player.velocity.x = 0.0
 		_ai_react_to_player_attack(move)
+	_windup_fx(side, move)
 	var step := float(move.get("step", 0.0))
 	if step > 0.0:
+		var from_pos := _pos_of(side)
 		_shift_fighter(side, float(_facing_of(side)) * step * Combat.SCALE)
+		combat_fx.ghost_trail(from_pos, _pos_of(side),
+			_facing_of(side), Color("#ffe98a"), 4, 0.34)
+		combat_fx.dust(from_pos, _facing_of(side), 12)
 	_play_sfx("swing" if _char_of(side) in ["kaji", "yui"] else "thump")
 	return true
 
@@ -804,6 +819,13 @@ func start_dodge(side: String) -> bool:
 		"time": float(def["dodge_time"])}
 	if side == "p1":
 		player.combat_lock = true
+	var dpos := _pos_of(side)
+	var dcol: Color = Characters.data(_char_of(side))["accent"]
+	combat_fx.ghost_trail(dpos,
+		dpos + Vector2(float(_dodge[side]["dir"])
+			* float(_dodge[side]["dist"]), 0),
+		_facing_of(side), dcol, 4, float(def["dodge_time"]) + 0.12)
+	combat_fx.dust(dpos, -_facing_of(side), 10)
 	return true
 
 
@@ -820,6 +842,41 @@ func _shift_fighter(side: String, dx: float) -> void:
 		opponent.position.x = clampf(opponent.position.x + dx,
 			WALL_L + 40.0, WALL_R - 40.0)
 		opponent_label.position.x = opponent.position.x - 52.0
+
+
+func _windup_fx(side: String, move: Dictionary) -> void:
+	# Aura charge aba-aba jurus seperti promosi; serangan biasa
+	# tidak diberi charge supaya tetap terbaca cepat.
+	var pos := _pos_of(side)
+	var facing := _facing_of(side)
+	var col: Color = move.get("color", Color.WHITE)
+	match String(move["id"]):
+		"semburan_api":
+			combat_fx.charge(pos, facing, Color("#ff3b30"), 1.0)
+			combat_fx.glint(pos + Vector2(facing * 30.0, -356.0),
+				Color("#ff6a1a"))
+		"nukitsuke":
+			combat_fx.charge(pos, facing, Color("#ff7a1a"), 0.8)
+			combat_fx.glint(pos + Vector2(-facing * 52.0, -205.0),
+				Color("#ffd166"))
+		"hantaman_tanah":
+			combat_fx.charge(pos, facing, Color("#35a2ff"), 1.0)
+			combat_fx.dust(pos, facing, 10)
+		"tebasan_kilat":
+			combat_fx.charge(pos, facing, Color("#ffd23f"), 3.0)
+			combat_fx.glint(pos + Vector2(-facing * 52.0, -205.0),
+				Color("#ffd23f"))
+		"hantaman_bara", "bantingan":
+			combat_fx.charge(pos, facing, col, 0.55)
+
+
+func _update_landing_dust() -> void:
+	var airborne := player.position.y < FLOOR_Y - 34.0
+	if _p1_airborne and not airborne:
+		combat_fx.dust(player.position, player.facing, 12)
+		combat_fx.ring(player.position + Vector2(0, -4),
+			Color("#b8a88f"), 130.0, true, 0.38)
+	_p1_airborne = airborne
 
 
 func _update_combat(delta: float) -> void:
@@ -912,6 +969,7 @@ func _update_attack(side: String, delta: float) -> void:
 	if bool(move.get("ultimate", false)) and not bool(atk["flickered"]) \
 			and t >= 3.0:
 		atk["flickered"] = true
+		var _flicker_from := _pos_of(side)
 		_ultimate_used[side] = true
 		var def_side := _other(side)
 		var behind := _pos_of(def_side).x \
@@ -925,6 +983,11 @@ func _update_attack(side: String, delta: float) -> void:
 			opponent.standalone_facing = -int(atk["facing"])
 		atk["facing"] = _facing_of(side)
 		_figure_of(side).sheathed = false
+		combat_fx.ghost_trail(_flicker_from, _pos_of(side),
+			int(atk["facing"]), Color("#ffd23f"), 6, 0.55)
+		combat_fx.glint(_pos_of(side)
+			+ Vector2(-float(atk["facing"]) * 52.0, -205.0),
+			Color("#ffd23f"))
 		VFX.shockwave(self, _pos_of(side), Color("#ffd23f"), 0.9, false)
 		_play_sfx("swing")
 	# Semburan api: kerucut api keluar setelah aba-aba 1 dtk.
@@ -932,10 +995,34 @@ func _update_attack(side: String, delta: float) -> void:
 			and t >= 1.0:
 		atk["fx_done"] = true
 		var mouth := _pos_of(side) + Vector2(
-			float(atk["facing"]) * 60.0, -352.0)
+			float(atk["facing"]) * 30.0, -356.0)
 		combat_fx.fire_breath(mouth, int(atk["facing"]),
 			840.0 * Combat.SCALE)
 		_play_sfx("thump")
+	if bool(move.get("ultimate", false)) and bool(atk["flickered"]) \
+			and not bool(atk.get("clicked", false)) and t >= 3.55:
+		atk["clicked"] = true
+		combat_fx.label_pop(_pos_of(side) + Vector2(0, -470),
+			"KLIK", Color("#ffd23f"))
+		combat_fx.glint(_pos_of(side)
+			+ Vector2(-float(atk["facing"]) * 52.0, -205.0),
+			Color.WHITE)
+		_play_sfx("block")
+	if String(move["id"]) == "nukitsuke" \
+			and not bool(atk.get("dashed", false)) and t >= 0.70:
+		atk["dashed"] = true
+		var npos := _pos_of(side)
+		combat_fx.ghost_trail(npos,
+			npos + Vector2(float(atk["facing"]) * 270.0, 0),
+			int(atk["facing"]), Color("#ff7a1a"), 5, 0.42)
+		combat_fx.dust(npos, int(atk["facing"]), 10)
+	if bool(move.get("breath", false)) \
+			and not bool(atk.get("recovered", false)) and t >= 1.85:
+		atk["recovered"] = true
+		combat_fx.burst(_pos_of(side)
+			+ Vector2(float(atk["facing"]) * 42.0, -348.0),
+			Color("#ff6a1a"), 16, 380.0, "ember",
+			Vector2(float(atk["facing"]), -0.35), 0.65, 14.0)
 	# Pukulan yang waktunya tiba.
 	var hits: Array = move["hits"]
 	while int(atk["hits_done"]) < hits.size() \
@@ -965,8 +1052,8 @@ func _resolve_hit(side: String, move: Dictionary, hit: Dictionary) -> void:
 	var reach := float(hit["reach"]) * Combat.SCALE + 42.0
 	var in_range := absf(dx) <= reach \
 		and (signf(dx) == float(facing) or absf(dx) < 40.0)
-	# Efek visual serangan tetap keluar walau meleset.
-	_attack_fx(side, move, hit)
+	# Efek visual serangan tetap keluar walau meleset (jejak saja).
+	_attack_fx(side, move, hit, in_range, def_pos)
 	if not in_range:
 		# Hindar yang membuat serangan meleset tetap hindar berhasil
 		# (membuka jendela Balasan Udin).
@@ -989,6 +1076,11 @@ func _resolve_hit(side: String, move: Dictionary, hit: Dictionary) -> void:
 		# Pasif Tenang: tebasan dasar pertama tiap ronde selalu bersih.
 		forced_clean = true
 		_tenang[side] = false
+		if in_range:
+			combat_fx.label_pop(_pos_of(side) + Vector2(0, -470),
+				"TENANG", Color("#ffb03a"))
+			combat_fx.glint(def_pos + Vector2(0, -285),
+				Color("#ffd166"))
 	if is_dodging(def_side) and not forced_clean:
 		_dodge[def_side]["success"] = true
 		combat_fx.label_pop(def_pos + Vector2(0, -440), "HINDAR",
@@ -1010,18 +1102,149 @@ func _resolve_hit(side: String, move: Dictionary, hit: Dictionary) -> void:
 	_apply_damage(side, def_side, dmg, blocked, move, hit)
 
 
-func _attack_fx(side: String, move: Dictionary, hit: Dictionary) -> void:
+func _attack_fx(side: String, move: Dictionary, hit: Dictionary,
+		in_range: bool, def_pos: Vector2) -> void:
+	# Jejak serangan per jurus, meniru efek promosi per karakter.
+	# Keluar juga saat whiff; efek kena hanya di _apply_damage,
+	# kecuali api cengkeraman yang memang memeluk target masuk
+	# jangkauan dan retakan bantingan/hantaman yang menghantam tanah.
 	var pos := _pos_of(side)
 	var facing := int(_attack[side]["facing"])
+	var f := float(facing)
 	var col: Color = move.get("color", Color.WHITE)
-	if bool(move.get("ground", false)):
-		combat_fx.ground_wave(Vector2(pos.x, FLOOR_Y), facing, col,
-			float(hit["reach"]) * Combat.SCALE)
-		VFX.shockwave(self, pos, col, 1.1, true)
-		add_shake(7.0)
-	elif _char_of(side) in ["kaji", "yui"]:
-		combat_fx.slash_arc(pos + Vector2(0, -250), facing, col,
-			250.0 if _char_of(side) == "yui" else 225.0)
+	var center := pos + Vector2(0, -252)
+	var hand := pos + Vector2(f * 168.0, -288.0)
+	match String(move["id"]):
+		"tebas":
+			combat_fx.slash_arc(center, facing, col, 252.0,
+				-1.18, 0.78, 0.30, 44.0)
+		"tusuk":
+			combat_fx.streak(center + Vector2(f * 70.0, -18.0),
+				Vector2(f, 0.02), col, 390.0, 0.24, 5, 12.0)
+			combat_fx.glint(hand + Vector2(f * 150.0, -8.0), col)
+		"tebas_berat":
+			combat_fx.slash_arc(center, facing, Color("#7fd8ff"),
+				302.0, -1.38, 0.96, 0.42, 66.0)
+			combat_fx.dust(pos + Vector2(f * 150.0, 0), facing, 16)
+			combat_fx.ring(pos + Vector2(f * 120.0, -4.0), col,
+				190.0, true, 0.45)
+		"kombo":
+			var n := int(_attack[side]["hits_done"])
+			if n >= 3:
+				combat_fx.slash_arc(center, facing, col, 292.0,
+					-1.32, 0.92, 0.40, 60.0)
+				combat_fx.burst(hand + Vector2(f * 90.0, 0), col,
+					16, 620.0, "spark", Vector2(f, -0.2), 0.42)
+			elif n == 2:
+				combat_fx.slash_arc(center, facing, col, 256.0,
+					0.82, -1.05, 0.30, 44.0)
+			else:
+				combat_fx.slash_arc(center, facing, col, 256.0,
+					-1.18, 0.78, 0.30, 44.0)
+		"pukul":
+			combat_fx.streak(hand, Vector2(f, -0.04),
+				Color("#ffd166"), 205.0, 0.20, 4, 11.0)
+			combat_fx.fist_trail(hand, facing, Color("#ff5a36"))
+		"beruntun":
+			combat_fx.streak(hand, Vector2(f, -0.03),
+				Color("#ffd166"), 225.0, 0.18, 5, 11.0)
+			combat_fx.fist_trail(hand, facing, Color("#ff5a36"))
+		"uppercut":
+			combat_fx.slash_arc(pos + Vector2(f * 92.0, -168.0),
+				facing, Color("#ff9a3a"), 218.0, 1.22, -1.08,
+				0.38, 50.0)
+			combat_fx.dust(pos, facing, 12)
+		"balasan":
+			combat_fx.streak(center, Vector2(f, -0.03),
+				Color("#ffe98a"), 330.0, 0.26, 6, 14.0)
+			combat_fx.ring(center, Color("#7fe0a0"), 150.0,
+				false, 0.40)
+			combat_fx.fist_trail(hand, facing, Color("#ff5a36"))
+		"pukul_api":
+			combat_fx.streak(hand, Vector2(f, -0.04),
+				Color("#ff3b30"), 220.0, 0.26, 4, 13.0)
+			combat_fx.burst(hand, Color("#ff6a1a"), 15, 520.0,
+				"ember", Vector2(f, -0.25), 0.48, 15.0)
+		"hantaman_bara":
+			combat_fx.burst(hand + Vector2(f * 60.0, 30.0),
+				Color("#ff5a2a"), 30, 820.0, "ember",
+				Vector2(f, -0.30), 0.62, 19.0)
+			combat_fx.ring(hand + Vector2(f * 60.0, 30.0),
+				Color("#ff3b30"), 205.0, false, 0.50)
+			combat_fx.crack(pos + Vector2(f * 205.0, 0), facing,
+				Color("#ff5a2a"), 230.0)
+			combat_fx.screen_flash(Color("#ff8a4a"), 0.10)
+			_play_sfx("thump")
+		"cengkeraman_api":
+			for k in range(3):
+				combat_fx.streak(center + Vector2(f * 80.0,
+					-70.0 + float(k) * 62.0),
+					Vector2(f, 0.10 - float(k) * 0.10),
+					Color("#ff3b30"), 360.0, 0.32, 3, 16.0)
+			if in_range:
+				combat_fx.flames(def_pos, Color("#ff3b30"), 0.62, 1.0)
+		"injakan_api":
+			combat_fx.ground_wave(Vector2(pos.x, FLOOR_Y), facing,
+				col, float(hit["reach"]) * Combat.SCALE, "fire")
+			combat_fx.burst(pos + Vector2(f * 80.0, -20.0), col,
+				20, 560.0, "ember", Vector2(f, -0.55), 0.55, 16.0)
+			add_shake(7.0)
+			_play_sfx("thump")
+		"semburan_api":
+			pass  # kerucut api keluar di _update_attack (aba-aba 1 dtk)
+		"kirioroshi":
+			combat_fx.slash_arc(center, facing, col, 318.0,
+				-1.48, 0.72, 0.36, 52.0)
+		"kesagiri":
+			combat_fx.slash_arc(center, facing, col, 342.0,
+				-0.82, 0.62, 0.32, 56.0)
+		"tsuki":
+			combat_fx.streak(center + Vector2(f * 90.0, -12.0),
+				Vector2(f, 0.01), col, 460.0, 0.26, 5, 12.0)
+			combat_fx.glint(hand + Vector2(f * 210.0, -6.0),
+				Color("#ffd166"))
+		"nukitsuke":
+			combat_fx.slash_line(center + Vector2(f * 190.0, -16.0),
+				facing, Color("#ff7a1a"), 500.0, -0.07, 58.0, 0.42)
+			combat_fx.screen_flash(Color("#ffd9b0"), 0.10)
+			_play_sfx("swing")
+		"tebasan_kilat":
+			combat_fx.slash_line(center + Vector2(f * 40.0, -30.0),
+				facing, Color("#ffd23f"), 680.0, 0.16, 82.0, 0.55)
+			combat_fx.slash_arc(center, facing, Color("#ff7a1a"),
+				340.0, -1.30, 0.95, 0.50, 54.0)
+			combat_fx.screen_flash(Color.WHITE, 0.20)
+			_play_sfx("swing")
+		"tinju_berat":
+			combat_fx.streak(hand, Vector2(f, -0.03),
+				Color("#7fd0ff"), 250.0, 0.26, 5, 14.0)
+			combat_fx.ring(hand, Color("#35a2ff"), 132.0,
+				false, 0.42)
+		"sapuan_lengan":
+			combat_fx.slash_arc(center, facing, Color("#35a2ff"),
+				326.0, -0.92, 0.78, 0.40, 62.0)
+			combat_fx.dust(pos + Vector2(f * 140.0, 0), facing, 12)
+		"bantingan":
+			combat_fx.crack(pos + Vector2(f * 215.0, 0), facing,
+				Color("#7fd0ff"), 270.0)
+			combat_fx.ring(pos + Vector2(f * 180.0, -4.0),
+				Color("#35a2ff"), 240.0, true, 0.52)
+			combat_fx.dust(pos + Vector2(f * 180.0, 0), facing, 20)
+			add_shake(10.0)
+			_play_sfx("thump")
+		"hantaman_tanah":
+			combat_fx.ground_wave(Vector2(pos.x, FLOOR_Y), facing,
+				col, float(hit["reach"]) * Combat.SCALE, "dust")
+			combat_fx.crack(pos + Vector2(f * 120.0, 0), facing,
+				Color("#ffb03a"), 300.0)
+			combat_fx.ring(pos, Color("#ffb03a"), 260.0, true, 0.55)
+			add_shake(11.0)
+			_play_sfx("thump")
+		_:
+			if _char_of(side) in ["kaji", "yui"]:
+				combat_fx.slash_arc(center, facing, col, 250.0)
+	if _char_of(side) in ["kaji", "yui"] \
+			and String(move["id"]) not in ["nukitsuke", "tebasan_kilat"]:
 		_play_sfx("swing")
 
 
@@ -1029,26 +1252,35 @@ func _apply_damage(side: String, def_side: String, dmg: int,
 		blocked: bool, move: Dictionary, hit: Dictionary) -> void:
 	hp[def_side] = maxi(0, int(hp[def_side]) - dmg)
 	var def_pos := _pos_of(def_side)
+	var facing := int(_attack[side]["facing"])
+	var f := float(facing)
 	var col: Color = move.get("color", Color.WHITE)
 	var big := dmg >= 100
 	combat_fx.damage_number(def_pos + Vector2(0, -452), dmg,
 		Color("#aab2c4") if blocked else
 		(Color("#ffd23f") if big else Color.WHITE), big)
-	var hit_point := def_pos + Vector2(
-		-float(_attack[side]["facing"]) * 46.0, -282.0)
+	var hit_point := def_pos + Vector2(-f * 46.0, -282.0)
 	if blocked:
 		combat_fx.block_shield(def_pos + Vector2(0, -240),
 			_facing_of(def_side), Color("#7fd8ff"))
+		combat_fx.burst(hit_point, Color("#7fd8ff"), 13, 620.0,
+			"spark", Vector2(-f, -0.35), 0.36, 13.0)
+		add_shake(2.0)
 		_play_sfx("block")
 		_hitstun_until[def_side] = _fight_time + 0.16
 	else:
-		VFX.hit_flash(self, hit_point, col, 1.25 if big else 0.9,
+		var intensity := clampf(0.75 + float(dmg) / 170.0, 0.8, 2.2)
+		VFX.hit_flash(self, hit_point, col, intensity,
 			_figure_of(def_side))
-		VFX.impact(self, hit_point,
-			Vector2(float(_attack[side]["facing"]), -0.15), col,
-			1.5 if big else 1.0)
+		VFX.impact(self, hit_point, Vector2(f, -0.15), col, intensity)
+		# Shake + hitstop mikro diskalakan damage, seperti promosi.
+		add_shake(clampf(float(dmg) / 16.0, 2.5, 14.0))
+		if dmg >= 80:
+			_hitstop_left = clampf(0.030 + float(dmg) / 9000.0,
+				0.035, 0.065)
 		if big:
-			add_shake(9.0)
+			combat_fx.screen_flash(Color.WHITE, 0.12)
+		_impact_fx(side, def_side, move, hit_point, def_pos)
 		_play_sfx("hit")
 		_hitstun_until[def_side] = _fight_time + (0.45 if big else 0.28)
 		# Pukulan bersih memotong serangan lawan (termasuk aba-aba
@@ -1065,17 +1297,102 @@ func _apply_damage(side: String, def_side: String, dmg: int,
 			if _zeno_hits[side] >= 5:
 				_zeno_hits[side] = 0
 				_burn[def_side] = {"until": _fight_time + 2.0,
-					"next": _fight_time + 0.5}
+					"next": _fight_time + 0.5,
+					"next_fx": _fight_time}
 				combat_fx.label_pop(def_pos + Vector2(0, -500),
-					"API HITAM!", Color("#ff3b30"))
+					"TERBAKAR!", Color("#ff3b30"))
+				combat_fx.flames(def_pos, Color("#ff3b30"), 0.85, 1.05)
 	var push := float(hit.get("push", 26.0)) * Combat.SCALE
-	_shift_fighter(def_side, float(_attack[side]["facing"]) * push)
+	_shift_fighter(def_side, f * push)
+	if push >= 66.0:
+		combat_fx.dust(_pos_of(def_side), facing, 14)
 	_sync_hud()
 	if hp[def_side] <= 0:
 		_ko_side = def_side
+		combat_fx.burst(def_pos + Vector2(0, -260), col, 34, 980.0,
+			"ember" if _char_of(side) == "zeno" else "spark",
+			Vector2(f, -0.45), 0.75, 19.0)
+		combat_fx.ring(def_pos + Vector2(0, -6), col, 330.0,
+			true, 0.70)
+		combat_fx.dust(def_pos, facing, 22)
+		combat_fx.screen_flash(Color.WHITE, 0.26)
+		_hitstop_left = 0.08
 		_play_sfx("ko")
-		add_shake(14.0)
+		add_shake(16.0)
 		_end_round(side, "K.O.")
+
+
+func _impact_fx(side: String, def_side: String, move: Dictionary,
+		hit_point: Vector2, def_pos: Vector2) -> void:
+	# Dampak khas per jurus di titik kena (hanya pukulan bersih).
+	var facing := int(_attack[side]["facing"])
+	var f := float(facing)
+	match String(move["id"]):
+		"tebas_berat", "kombo":
+			combat_fx.ring(hit_point, Color("#7fd8ff"), 165.0,
+				false, 0.45)
+			combat_fx.dust(def_pos, facing, 14)
+		"beruntun", "pukul":
+			combat_fx.burst(hit_point, Color("#ffd166"), 11, 560.0,
+				"spark", Vector2(f, -0.2), 0.34, 13.0)
+		"uppercut":
+			combat_fx.ring(hit_point, Color("#ff9a3a"), 175.0,
+				false, 0.48)
+			combat_fx.burst(def_pos + Vector2(0, -30),
+				Color("#ff9a3a"), 16, 520.0, "dust",
+				Vector2(f, -0.8), 0.55, 16.0)
+		"balasan":
+			combat_fx.ring(hit_point, Color("#7fe0a0"), 205.0,
+				false, 0.52)
+			combat_fx.burst(hit_point, Color("#ffe98a"), 20, 760.0,
+				"spark", Vector2(f, -0.25), 0.48, 15.0)
+		"pukul_api", "cengkeraman_api":
+			combat_fx.burst(hit_point, Color("#ff6a1a"), 18, 640.0,
+				"ember", Vector2(f, -0.3), 0.55, 16.0)
+		"hantaman_bara":
+			combat_fx.burst(hit_point, Color("#ff5a2a"), 30, 900.0,
+				"ember", Vector2(f, -0.4), 0.70, 20.0)
+			combat_fx.crack(def_pos, facing, Color("#ff5a2a"), 240.0)
+		"injakan_api":
+			combat_fx.flames(def_pos, Color("#ff6a1a"), 0.65, 0.9)
+			combat_fx.burst(def_pos + Vector2(0, -24),
+				Color("#ff6a1a"), 18, 600.0, "ember",
+				Vector2(f, -0.7), 0.60, 16.0)
+		"semburan_api":
+			combat_fx.flames(def_pos, Color("#ff3b30"), 0.95, 1.12)
+			combat_fx.burst(hit_point, Color("#ff6a1a"), 28, 880.0,
+				"ember", Vector2(f, -0.35), 0.72, 19.0)
+		"kirioroshi", "kesagiri", "tsuki":
+			combat_fx.burst(hit_point, Color("#ffb03a"), 15, 680.0,
+				"flame", Vector2(f, -0.25), 0.45, 15.0)
+		"nukitsuke":
+			combat_fx.burst(hit_point, Color("#ff7a1a"), 26, 900.0,
+				"flame", Vector2(f, -0.3), 0.62, 18.0)
+			combat_fx.ring(hit_point, Color("#ffd166"), 215.0,
+				false, 0.55)
+		"tebasan_kilat":
+			combat_fx.burst(hit_point, Color("#ffd23f"), 34, 1050.0,
+				"flame", Vector2(f, -0.35), 0.80, 20.0)
+			combat_fx.ring(hit_point, Color("#ff7a1a"), 270.0,
+				false, 0.65)
+		"tinju_berat":
+			combat_fx.ring(hit_point, Color("#35a2ff"), 185.0,
+				false, 0.48)
+			combat_fx.dust(def_pos, facing, 12)
+		"sapuan_lengan":
+			combat_fx.burst(hit_point, Color("#7fd0ff"), 18, 700.0,
+				"spark", Vector2(f, -0.2), 0.48, 15.0)
+			combat_fx.dust(def_pos, facing, 16)
+		"bantingan":
+			combat_fx.crack(def_pos, facing, Color("#7fd0ff"), 290.0)
+			combat_fx.burst(def_pos + Vector2(0, -26),
+				Color("#8fa8c8"), 24, 720.0, "rock",
+				Vector2(f, -0.75), 0.68, 17.0)
+		"hantaman_tanah":
+			combat_fx.crack(def_pos, facing, Color("#ffb03a"), 320.0)
+			combat_fx.burst(def_pos + Vector2(0, -26),
+				Color("#ffb03a"), 28, 820.0, "rock",
+				Vector2(f, -0.8), 0.75, 18.0)
 
 
 func _update_burn(side: String) -> void:
@@ -1083,6 +1400,10 @@ func _update_burn(side: String) -> void:
 	if hp[side] <= 0 or float(b["until"]) <= 0.0 \
 			or float(b["next"]) > float(b["until"]):
 		return
+	if _fight_time >= float(b.get("next_fx", 0.0)):
+		b["next_fx"] = _fight_time + 0.28
+		_burn[side] = b
+		combat_fx.flames(_pos_of(side), Color("#ff3b30"), 0.42, 0.95)
 	if _fight_time >= float(b["next"]):
 		b["next"] = float(b["next"]) + 0.5
 		_burn[side] = b
@@ -1093,6 +1414,10 @@ func _update_burn(side: String) -> void:
 		_sync_hud()
 		if hp[side] <= 0:
 			_ko_side = side
+			combat_fx.burst(_pos_of(side) + Vector2(0, -260),
+				Color("#ff3b30"), 30, 900.0, "ember",
+				Vector2(0, -0.6), 0.75, 19.0)
+			combat_fx.screen_flash(Color.WHITE, 0.24)
 			_play_sfx("ko")
 			_end_round(_other(side), "K.O.")
 
@@ -1101,7 +1426,9 @@ func _update_ko_pose(delta: float) -> void:
 	if _ko_side == "":
 		return
 	var fig := _figure_of(_ko_side)
-	fig.ko_amount = clampf(fig.ko_amount + delta * 2.4, 0.0, 1.0)
+	# Jatuh K.O. melambat di awal lalu menghantam tanah.
+	fig.ko_amount = clampf(fig.ko_amount
+		+ delta * (0.65 + 2.6 * fig.ko_amount), 0.0, 1.0)
 	fig.combat_pose = ""
 	fig.blocking = false
 	fig.hitstun = false

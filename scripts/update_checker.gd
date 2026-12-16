@@ -28,8 +28,8 @@ signal download_finished(ok: bool)
 const MANIFEST_URL := "https://raw.githubusercontent.com/powerx99/stickman-duel/main/update.json"
 # =====================================================================
 
-const VERSION := "0.8"       # harus sama dengan version/name di preset
-const VERSION_CODE := 8      # harus sama dengan version/code di preset
+const VERSION := "0.9"       # harus sama dengan version/name di preset
+const VERSION_CODE := 9      # harus sama dengan version/code di preset
 const DOWNLOAD_PATH := "user://stickman-duel-update.apk"
 
 # Bisa ditimpa tes / alat capture.

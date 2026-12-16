@@ -3,6 +3,6 @@
 # lalu commit + push ke main. GitHub Actions build, tes, ekspor APK, dan
 # menerbitkan rilis v<version> + memperbarui update.json terakhir.
 # version_code harus selalu naik. Rilis hanya terbit kalau tag-nya belum ada.
-version=0.8
-version_code=8
-notes=Visual karakter sama persis video promosi: kepala solid Kaji/Udin, api hitam pixel rapat Zeno, baju pixel Yui bentuk asli, lengan otot Zeton bentuk asli.
+version=0.9
+version_code=9
+notes=Efek kombat sama seperti video promosi per karakter: jejak tebasan, api hitam Zeno, ghost Tebasan Kilat Yui, gelombang tanah Zeton, popup damage, hitstop dan shake.
